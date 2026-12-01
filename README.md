@@ -184,7 +184,7 @@ The project includes a Helm chart in `helm/kubeoptix-dashboard` that creates:
 - a `Service` and an HTTPS `Route` with HTTP-to-HTTPS redirection;
 - a `ValidatingAdmissionPolicy` and binding that prevent scaling below one replica.
 
-The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, and then installs the workload resources. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
+The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, and then installs the workload resources. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
 
 ### OpenShift authentication
 
