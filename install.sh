@@ -6,6 +6,28 @@ readonly RELEASE_NAME="kubeoptix-dashboard"
 readonly NAMESPACE="shiftwise-ai"
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly CHART_DIR="${SCRIPT_DIR}/helm/kubeoptix-dashboard"
+VALUES_ARGS=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -f|--values)
+      if [[ $# -lt 2 || ! -f "$2" ]]; then
+        printf 'Erro: informe um arquivo de values existente com %s.\n' "$1" >&2
+        exit 1
+      fi
+      VALUES_ARGS+=(-f "$2")
+      shift 2
+      ;;
+    -h|--help)
+      printf 'Uso: %s [-f <values.yaml>]\n' "$0"
+      exit 0
+      ;;
+    *)
+      printf 'Erro: argumento desconhecido: %s\n' "$1" >&2
+      exit 1
+      ;;
+  esac
+done
 
 # Exported (not reassigned via a command prefix) since bash rejects VAR=value
 # prefixes on readonly variables even when only the child's env is affected.
@@ -26,6 +48,7 @@ printf 'Preparando recursos de build de %s no namespace %s...\n' "${RELEASE_NAME
 oc get namespace "${NAMESPACE}" >/dev/null 2>&1 || oc create namespace "${NAMESPACE}" >/dev/null
 helm template "${RELEASE_NAME}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
+  "${VALUES_ARGS[@]}" \
   --set-file environmentFile="${SCRIPT_DIR}/.env.openshift" \
   --set buildOnly=true \
   | oc apply --namespace "${NAMESPACE}" -f -
@@ -63,6 +86,7 @@ fi
 printf 'Instalando recursos com a imagem imutavel %s...\n' "${IMAGE_REFERENCE}"
 helm upgrade --install "${RELEASE_NAME}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
+  "${VALUES_ARGS[@]}" \
   --create-namespace \
   --rollback-on-failure \
   --wait \
