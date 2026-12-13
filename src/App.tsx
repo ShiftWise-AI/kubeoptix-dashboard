@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ActionList,
@@ -25,6 +25,7 @@ import {
   Page,
   PageSection,
   Progress,
+  Spinner,
   Title,
   TreeView,
 } from '@patternfly/react-core'
@@ -46,8 +47,7 @@ import DocumentDependenciesPage from './DocumentDependenciesPage'
 import type { DocumentReport } from './DocumentDependenciesPage'
 import { EmptyListState, SkeletonList } from './components/ListStates'
 import dashboardLogo from '../image/logo.png'
-import { fetchSystemSettings } from './services/settingsService'
-import type { SystemSettings } from './services/settingsService'
+import { fetchSystemSettings, updateSystemSettings, type Language, type SystemSettings } from './services/settingsService'
 import { useI18n, type TranslationKey } from './i18n'
 import {
   ANALYZER_ASSESSMENT_NAMESPACES_PATH,
@@ -80,6 +80,11 @@ type AnalyzerReportFile = {
   name: string
   createdAt: string | null
 }
+
+type SystemSettingsState =
+  | { status: 'loading' }
+  | { status: 'error'; error: UiMessage }
+  | { status: 'ready'; settings: SystemSettings | null }
 
 const MESSAGE_DISMISS_DELAY_MS = 10_000
 
@@ -397,12 +402,15 @@ const analysisMethodOptions: readonly AnalysisMethodOption[] = [
 ]
 
 function App() {
-  const { t, setLanguage, locale } = useI18n()
+  const { t, language, setLanguage, locale } = useI18n()
   const { colorScheme, setColorScheme } = useColorScheme()
   const [authSession, setAuthSession] = useState<AuthSession | null>(null)
   const [authError, setAuthError] = useState(false)
   const [activeMenu, setActiveMenu] = useState<MenuKey>('harvester')
-  const [isSystemConfigured, setIsSystemConfigured] = useState<boolean | null>(null)
+  const [systemSettingsState, setSystemSettingsState] = useState<SystemSettingsState>({ status: 'loading' })
+  const [isSavingSettings, setIsSavingSettings] = useState(false)
+  const [isSavingLanguage, setIsSavingLanguage] = useState(false)
+  const [languageSaveError, setLanguageSaveError] = useState<UiMessage | null>(null)
   const [availableNamespaces, setAvailableNamespaces] = useState<string[]>([])
   const [selectedNamespaces, setSelectedNamespaces] = useState<string[]>([])
   const [isLoadingNamespaces, setIsLoadingNamespaces] = useState(false)
@@ -451,6 +459,8 @@ function App() {
   const [runResponse, setRunResponse] = useState<ApiResponseState>(initialResponseState)
 
   const mastheadLogo = dashboardLogo
+  const systemSettings = systemSettingsState.status === 'ready' ? systemSettingsState.settings : undefined
+  const isSystemConfigured = systemSettings === undefined ? null : systemSettings !== null
   const hasAssessmentContent = assessmentTree.some(function hasFiles(node): boolean {
     return node.children === undefined || node.children.some(hasFiles)
   })
@@ -472,6 +482,7 @@ function App() {
   useAutoDismissMessage(collectionStatusError, () => setCollectionStatusError(null))
   useAutoDismissMessage(analyzerStatusError, () => setAnalyzerStatusError(null))
   useAutoDismissMessage(predictiveStatusError, () => setPredictiveStatusError(null))
+  useAutoDismissMessage(languageSaveError, () => setLanguageSaveError(null))
   useAutoDismissMessage(collectionCompletionMessage, () => {
     setCollectionCompletionMessage(null)
     setHasCollectionStarted(false)
@@ -617,38 +628,64 @@ function App() {
     void loadNamespaces()
   }, [])
 
-  useEffect(() => {
-    // The dashboard cannot be used until the system settings record is created at least once.
-    void (async () => {
-      try {
-        const settings = await fetchSystemSettings()
-        setIsSystemConfigured(settings !== null)
-        if (!settings) {
-          setActiveMenu('configurations')
-          return
-        }
-
-        setLanguage(settings.language)
-        applyAnalysisSettings(settings)
-      } catch {
-        setIsSystemConfigured(null)
-      }
-    })()
-  }, [setLanguage])
-
-  function handleSettingsChange(settings: SystemSettings | null) {
-    setIsSystemConfigured(settings !== null)
-    if (settings) {
-      setLanguage(settings.language)
-      applyAnalysisSettings(settings)
+  const handleSettingsChange = useCallback((settings: SystemSettings | null) => {
+    setSystemSettingsState({ status: 'ready', settings })
+    if (!settings) {
+      return
     }
-  }
 
-  function applyAnalysisSettings(settings: SystemSettings) {
+    setLanguage(settings.language)
     const defaultMode: AnalysisMode = settings.defaultExtractionMethod === 'ml' ? 'predictive' : 'generative'
     setMode(defaultMode)
     setDefaultAnalysisMode(defaultMode)
     setIsLlmModelConfigured(typeof settings.llmModel === 'string' && settings.llmModel.trim() !== '')
+  }, [setLanguage])
+
+  useEffect(() => {
+    if (systemSettingsState.status !== 'loading') {
+      return
+    }
+
+    // The dashboard cannot be used until the system settings record is created at least once.
+    let active = true
+    void (async () => {
+      try {
+        const settings = await fetchSystemSettings()
+        if (!active) return
+        handleSettingsChange(settings)
+        if (!settings) {
+          setActiveMenu('configurations')
+        }
+      } catch (error) {
+        if (active) {
+          setSystemSettingsState({ status: 'error', error: toUiMessage(error, 'settings.couldNotLoadDetail') })
+        }
+      }
+    })()
+    return () => { active = false }
+  }, [handleSettingsChange, systemSettingsState.status])
+
+  async function handleLanguageChange(nextLanguage: Language) {
+    if (nextLanguage === language || systemSettings === undefined || isSavingLanguage || isSavingSettings) {
+      return
+    }
+
+    setLanguageSaveError(null)
+    setLanguage(nextLanguage)
+    if (!systemSettings) {
+      return
+    }
+
+    setIsSavingLanguage(true)
+    try {
+      await updateSystemSettings({ language: nextLanguage })
+      setSystemSettingsState({ status: 'ready', settings: { ...systemSettings, language: nextLanguage } })
+    } catch (error) {
+      setLanguage(language)
+      setLanguageSaveError(toUiMessage(error, 'common.unknownRequestError'))
+    } finally {
+      setIsSavingLanguage(false)
+    }
   }
 
   async function loadAnalyzerNamespaces() {
@@ -1171,6 +1208,9 @@ function App() {
       openAnalyzerReports()
       return
     }
+    if (menu === 'configurations' && menu !== activeMenu && !isSavingLanguage && !isSavingSettings) {
+      setSystemSettingsState({ status: 'loading' })
+    }
     setActiveMenu(menu)
   }
 
@@ -1182,6 +1222,8 @@ function App() {
           logoSrc={mastheadLogo}
           authSession={authSession}
           isUserMenuDisabled={isCollectionInProgress}
+          isLanguageSelectorDisabled={systemSettings === undefined || isSavingLanguage || isSavingSettings}
+          onLanguageChange={(nextLanguage) => void handleLanguageChange(nextLanguage)}
           colorScheme={colorScheme}
           onColorSchemeChange={setColorScheme}
           onLogout={() => void handleLogout()}
@@ -1203,6 +1245,29 @@ function App() {
       {authError ? (
         <PageSection>
           <Alert isInline variant="warning" title={t('auth.sessionExpired')} />
+        </PageSection>
+      ) : null}
+      {systemSettingsState.status === 'error' ? (
+        <PageSection>
+          <Alert
+            isInline
+            variant="danger"
+            title={t('settings.couldNotLoad')}
+            actionLinks={(
+              <Button variant="link" isInline onClick={() => setSystemSettingsState({ status: 'loading' })}>
+                {t('common.refresh')}
+              </Button>
+            )}
+          >
+            {formatUiMessage(systemSettingsState.error, t)}
+          </Alert>
+        </PageSection>
+      ) : null}
+      {languageSaveError ? (
+        <PageSection>
+          <Alert isInline variant="danger" title={t('language.couldNotSave')}>
+            {formatUiMessage(languageSaveError, t)}
+          </Alert>
         </PageSection>
       ) : null}
       <Modal
@@ -1443,7 +1508,19 @@ function App() {
 
         </>
       ) : activeMenu === 'configurations' ? (
-        <ConfigurationsPage onSettingsChange={handleSettingsChange} />
+        systemSettingsState.status === 'loading' ? (
+          <PageSection>
+            <Spinner size="lg" aria-label={t('settings.loading')} />
+          </PageSection>
+        ) : systemSettings !== undefined ? (
+          <ConfigurationsPage
+            settings={systemSettings}
+            isSaving={isSavingSettings}
+            isSavingLanguage={isSavingLanguage}
+            onSavingChange={setIsSavingSettings}
+            onSettingsChange={handleSettingsChange}
+          />
+        ) : null
       ) : activeMenu === 'analyzer' ? (
         <PageSection>
           <Card className="analyzer-card" aria-labelledby="analyzer-card-title">

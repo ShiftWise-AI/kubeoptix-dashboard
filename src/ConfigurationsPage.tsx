@@ -34,7 +34,6 @@ import {
   ModalHeader,
   ModalVariant,
   PageSection,
-  Spinner,
   TextInput,
   Title,
   Tooltip,
@@ -43,7 +42,6 @@ import {
   createSystemSettings,
   deleteSystemLogo,
   fetchSystemLogoUrl,
-  fetchSystemSettings,
   updateSystemSettings,
   uploadSystemLogo,
   validateLogoFile,
@@ -62,10 +60,15 @@ import {
   PencilAltIcon,
   UploadIcon,
 } from '@patternfly/react-icons'
-import { DEFAULT_LANGUAGE, useDateTimeFormatter, useI18n, type TranslationKey } from './i18n'
+import { useDateTimeFormatter, useI18n, type TranslationKey } from './i18n'
+import { formatUiMessage, toUiMessage, type UiMessage } from './utils/uiMessage'
 
 type ConfigurationsPageProps = {
-  onSettingsChange: (settings: SystemSettings | null) => void
+  settings: SystemSettings | null
+  isSaving: boolean
+  isSavingLanguage: boolean
+  onSavingChange: (isSaving: boolean) => void
+  onSettingsChange: (settings: SystemSettings) => void
 }
 
 const LANGUAGE_OPTION_KEYS: { value: Language; labelKey: TranslationKey }[] = [
@@ -85,9 +88,9 @@ const EXTRACTION_METHOD_OPTION_KEYS: { value: ExtractionMethod; labelKey: Transl
   { value: 'llm', labelKey: 'settings.extractionLlm' },
 ]
 
-function createEmptyFormState(): SystemSettingsInput {
+function createEmptyFormState(language: Language): SystemSettingsInput {
   return {
-    language: DEFAULT_LANGUAGE,
+    language,
     cursorApiKey: '',
     cursorModel: '',
     llmApiKey: '',
@@ -130,26 +133,40 @@ function extractionLabelKey(method: ExtractionMethod): TranslationKey {
   return method === 'ml' ? 'settings.extractionMl' : 'settings.extractionLlm'
 }
 
-function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
-  const { t, setLanguage } = useI18n()
+function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChange, onSettingsChange }: ConfigurationsPageProps) {
+  const { t, language } = useI18n()
   const { getFormattedDateTime } = useDateTimeFormatter()
-  const [settings, setSettings] = useState<SystemSettings | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [formState, setFormState] = useState<SystemSettingsInput>(createEmptyFormState)
-  const [isSaving, setIsSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [formState, setFormState] = useState<SystemSettingsInput>(() => (
+    settings ? toFormState(settings) : createEmptyFormState(language)
+  ))
+  const [saveError, setSaveError] = useState<UiMessage | null>(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [storedLogoUrl, setStoredLogoUrl] = useState<string | null>(null)
+  const [logoRevision, setLogoRevision] = useState(0)
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null)
   const [pendingLogoUrl, setPendingLogoUrl] = useState<string | null>(null)
-  const [logoError, setLogoError] = useState<string | null>(null)
+  const [logoError, setLogoError] = useState<UiMessage | null>(null)
   const [isRemovingLogo, setIsRemovingLogo] = useState(false)
   const logoInputRef = useRef<HTMLInputElement | null>(null)
+  const hasStoredLogo = settings?.hasLogo ?? false
 
   useEffect(() => {
-    void loadSettings()
-  }, [])
+    setStoredLogoUrl(null)
+    if (!hasStoredLogo) return
+
+    let active = true
+    void fetchSystemLogoUrl().then((url) => {
+      if (active) setStoredLogoUrl(url)
+      else if (url) URL.revokeObjectURL(url)
+    }, (error: unknown) => {
+      if (active) setLogoError(toUiMessage(error, 'settings.couldNotLoadLogo'))
+    })
+    return () => { active = false }
+  }, [hasStoredLogo, logoRevision])
+
+  useEffect(() => {
+    setFormState((previous) => previous.language === language ? previous : { ...previous, language })
+  }, [language])
 
   // Object URLs must be revoked to avoid leaking the decoded image in memory.
   useEffect(() => {
@@ -167,49 +184,6 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
       }
     }
   }, [storedLogoUrl])
-
-  async function loadSettings() {
-    setIsLoading(true)
-    setLoadError(null)
-
-    try {
-      const result = await fetchSystemSettings()
-      setSettings(result)
-      setFormState(result ? toFormState(result) : createEmptyFormState())
-      onSettingsChange(result)
-      if (result) {
-        setLanguage(result.language)
-      }
-      await refreshStoredLogo(result)
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : t('settings.couldNotLoadDetail'))
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  async function refreshStoredLogo(currentSettings: SystemSettings | null) {
-    replaceStoredLogoUrl(null)
-
-    if (!currentSettings?.hasLogo) {
-      return
-    }
-
-    try {
-      replaceStoredLogoUrl(await fetchSystemLogoUrl())
-    } catch {
-      setLogoError(t('settings.couldNotLoadLogo'))
-    }
-  }
-
-  function replaceStoredLogoUrl(nextUrl: string | null) {
-    setStoredLogoUrl((previousUrl) => {
-      if (previousUrl) {
-        URL.revokeObjectURL(previousUrl)
-      }
-      return nextUrl
-    })
-  }
 
   function clearPendingLogo() {
     setPendingLogoUrl((previousUrl) => {
@@ -238,11 +212,7 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
 
     if (validationError) {
       clearPendingLogo()
-      setLogoError(
-        validationError === 'unsupportedType'
-          ? t('settings.logoUnsupportedType')
-          : t('settings.logoTooLarge'),
-      )
+      setLogoError({ key: validationError === 'unsupportedType' ? 'settings.logoUnsupportedType' : 'settings.logoTooLarge' })
       return
     }
 
@@ -264,23 +234,20 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
 
     const updated = await uploadSystemLogo(pendingLogoFile)
     clearPendingLogo()
+    setLogoRevision((revision) => revision + 1)
     return updated
   }
 
   async function handleRemoveStoredLogo() {
+    if (!settings) return
     setIsRemovingLogo(true)
     setLogoError(null)
 
     try {
       await deleteSystemLogo()
-      replaceStoredLogoUrl(null)
-      setSettings((previousSettings) => {
-        const next = previousSettings ? { ...previousSettings, hasLogo: false } : previousSettings
-        onSettingsChange(next ?? null)
-        return next
-      })
+      onSettingsChange({ ...settings, hasLogo: false })
     } catch (error) {
-      setLogoError(error instanceof Error ? error.message : t('settings.couldNotRemoveLogo'))
+      setLogoError(toUiMessage(error, 'settings.couldNotRemoveLogo'))
     } finally {
       setIsRemovingLogo(false)
     }
@@ -292,40 +259,36 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
 
   async function handleCreateSubmit(event: FormEvent) {
     event.preventDefault()
-    setIsSaving(true)
+    if (isSaving) return
+    onSavingChange(true)
     setSaveError(null)
 
     try {
       const created = await persistPendingLogo(await createSystemSettings(formState))
-      setSettings(created)
       setFormState(toFormState(created))
-      setLanguage(created.language)
       onSettingsChange(created)
-      await refreshStoredLogo(created)
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : t('settings.couldNotSaveDetail'))
+      setSaveError(toUiMessage(error, 'settings.couldNotSaveDetail'))
     } finally {
-      setIsSaving(false)
+      onSavingChange(false)
     }
   }
 
   async function handleUpdateSubmit(event: FormEvent) {
     event.preventDefault()
-    setIsSaving(true)
+    if (isSaving || isSavingLanguage || isRemovingLogo) return
+    onSavingChange(true)
     setSaveError(null)
 
     try {
       const updated = await persistPendingLogo(await updateSystemSettings(formState))
-      setSettings(updated)
       setFormState(toFormState(updated))
-      setLanguage(updated.language)
       onSettingsChange(updated)
-      await refreshStoredLogo(updated)
       setIsEditModalOpen(false)
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : t('settings.couldNotUpdateDetail'))
+      setSaveError(toUiMessage(error, 'settings.couldNotUpdateDetail'))
     } finally {
-      setIsSaving(false)
+      onSavingChange(false)
     }
   }
 
@@ -369,7 +332,7 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
         <FormHelperText>
           <HelperText>
             <HelperTextItem variant={logoError ? 'error' : 'default'}>
-              {logoError ?? t('settings.logoHelp')}
+              {formatUiMessage(logoError, t) ?? t('settings.logoHelp')}
             </HelperTextItem>
           </HelperText>
         </FormHelperText>
@@ -592,7 +555,7 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
         ])}
         <Divider />
         {renderDetailsGroup('settings-group-identity', 'settings.groupIdentity', [
-          { term: t('settings.language'), value: t(languageLabelKey(current.language)) },
+          { term: t('settings.language'), value: t(languageLabelKey(language)) },
           { term: t('settings.status'), value: renderStatus(current.status) },
           {
             term: t('settings.logo'),
@@ -611,21 +574,8 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
     )
   }
 
-  if (isLoading) {
-    return (
-      <PageSection>
-        <Spinner size="lg" aria-label={t('settings.loading')} />
-      </PageSection>
-    )
-  }
-
   return (
     <PageSection>
-      {loadError ? (
-        <Alert isInline variant="danger" title={t('settings.couldNotLoad')}>
-          {loadError}
-        </Alert>
-      ) : null}
       {!settings ? (
         <Card aria-labelledby="settings-setup-title" className="settings-card">
           <CardHeader>{renderCardTitle('settings-setup-title')}</CardHeader>
@@ -636,7 +586,7 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
             {renderSetupChecklist()}
             {saveError ? (
               <Alert isInline variant="danger" title={t('settings.couldNotSave')}>
-                {saveError}
+                {formatUiMessage(saveError, t)}
               </Alert>
             ) : null}
             <Form onSubmit={(event) => void handleCreateSubmit(event)}>
@@ -654,7 +604,13 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
           <CardHeader
             actions={{
               actions: (
-                <Button type="button" variant="primary" icon={<PencilAltIcon />} onClick={openEditModal}>
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={<PencilAltIcon />}
+                  isDisabled={isSavingLanguage || isSaving}
+                  onClick={openEditModal}
+                >
                   {t('settings.editSettings')}
                 </Button>
               ),
@@ -674,13 +630,15 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
         variant={ModalVariant.medium}
         aria-labelledby="edit-settings-modal-title"
         isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
+        onClose={() => {
+          if (!isSaving && !isRemovingLogo) setIsEditModalOpen(false)
+        }}
       >
         <ModalHeader title={t('settings.editModalTitle')} labelId="edit-settings-modal-title" />
         <ModalBody id="edit-settings-modal-description">
           {saveError ? (
             <Alert isInline variant="danger" title={t('settings.couldNotUpdate')}>
-              {saveError}
+              {formatUiMessage(saveError, t)}
             </Alert>
           ) : null}
           <Form id="edit-settings-form" onSubmit={(event) => void handleUpdateSubmit(event)}>
@@ -693,11 +651,11 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
             form="edit-settings-form"
             variant="primary"
             isLoading={isSaving}
-            isDisabled={isSaving}
+            isDisabled={isSaving || isRemovingLogo}
           >
             {t('settings.saveChanges')}
           </Button>
-          <Button variant="secondary" onClick={() => setIsEditModalOpen(false)} isDisabled={isSaving}>
+          <Button variant="secondary" onClick={() => setIsEditModalOpen(false)} isDisabled={isSaving || isRemovingLogo}>
             {t('common.cancel')}
           </Button>
         </ModalFooter>

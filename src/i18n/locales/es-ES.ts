@@ -51,6 +51,7 @@ const esES: TranslationDictionary = {
   'language.title': 'Idioma',
   'language.switcherLabel': 'Seleccionar idioma de la interfaz',
   'language.current': 'Idioma: {{language}}',
+  'language.couldNotSave': 'No se pudo guardar el idioma del sistema',
   'workflow.progress': 'Progreso del flujo',
   'workflow.collectData': 'Recopilar datos',
   'workflow.collectHint': 'Seleccione namespaces y recopile',

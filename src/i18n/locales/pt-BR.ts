@@ -51,6 +51,7 @@ const ptBR: TranslationDictionary = {
   'language.title': 'Idioma',
   'language.switcherLabel': 'Selecionar idioma da interface',
   'language.current': 'Idioma: {{language}}',
+  'language.couldNotSave': 'Não foi possível salvar o idioma do sistema',
   'workflow.progress': 'Progresso do fluxo',
   'workflow.collectData': 'Coletar dados',
   'workflow.collectHint': 'Selecione namespaces e colete',

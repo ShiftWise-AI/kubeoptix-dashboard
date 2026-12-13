@@ -13,6 +13,8 @@ The main workflow is sequential:
 3. Analyzer: selects namespaces and runs generative (LLM) or predictive (machine learning) analysis. Long-running jobs are polled until completion.
 4. Reports: reviews generated Markdown reports, edits content, views or downloads Markdown, and saves document versions with metadata.
 
+The language selector in the top bar updates the entire dashboard and saves the language in the global system settings. The saved language is loaded on startup. If saving fails, the dashboard restores the previous language and displays an error. Before the first setup is saved, the selector sets the language for the setup form without creating a settings record.
+
 The reports screen also manages author and customer lists. A document can have multiple authors and customers; each author/customer combination is represented as a document record while a single report remains visible in the list. Saved reports are marked with their version, while drafts remain unsaved.
 
 The Light and Dark interfaces use the corporate PatternFly overrides in
