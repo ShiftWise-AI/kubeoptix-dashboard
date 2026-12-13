@@ -51,6 +51,7 @@ const enUS: TranslationDictionary = {
   'language.title': 'Language',
   'language.switcherLabel': 'Select interface language',
   'language.current': 'Language: {{language}}',
+  'language.couldNotSave': 'Could not save the system language',
   'workflow.progress': 'Workflow progress',
   'workflow.collectData': 'Collect data',
   'workflow.collectHint': 'Select namespaces and collect',

@@ -51,6 +51,7 @@ const itIT: TranslationDictionary = {
   'language.title': 'Lingua',
   'language.switcherLabel': "Seleziona la lingua dell'interfaccia",
   'language.current': 'Lingua: {{language}}',
+  'language.couldNotSave': 'Impossibile salvare la lingua di sistema',
   'workflow.progress': 'Avanzamento del flusso',
   'workflow.collectData': 'Raccogli dati',
   'workflow.collectHint': 'Seleziona namespace e raccogli',
