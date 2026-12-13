@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Flex, FlexItem, Form, FormGroup, Label, Menu, MenuContent, MenuItem, MenuList, Modal, ModalBody, ModalFooter, ModalHeader, ModalVariant, PageSection, Pagination, PaginationVariant, TextArea, TextInput, Title, Tooltip } from '@patternfly/react-core'
+import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Flex, FlexItem, Form, FormGroup, Label, Menu, MenuContent, MenuItem, MenuList, Modal, ModalBody, ModalFooter, ModalHeader, ModalVariant, PageSection, Pagination, PaginationVariant, TextInput, Title, Tooltip } from '@patternfly/react-core'
 import { CheckCircleIcon, DownloadIcon, EyeIcon, FileAltIcon, FileInvoiceIcon, FilePdfIcon, PencilAltIcon, PlusIcon, TrashIcon, UserIcon, UsersIcon } from '@patternfly/react-icons'
 import MarkdownViewer from './MarkdownViewer'
+import ReportMarkdownEditor from './ReportMarkdownEditor'
 import { EmptyListState, SkeletonList } from './components/ListStates'
 import {
   createPerson,
@@ -17,6 +18,7 @@ import {
 } from './services/documentVersionService'
 import { useI18n } from './i18n'
 import { paginateReports, REPORTS_PER_PAGE } from './reportPagination'
+import { fetchReportsZip, ReportsDownloadError } from './services/coreAiService'
 
 type DialogKind = 'author' | 'customer' | null
 
@@ -121,6 +123,7 @@ function DocumentDependenciesPage({
   const [baseline, setBaseline] = useState<DocumentBaseline | null>(null)
   const [isCheckingExistingDocument, setIsCheckingExistingDocument] = useState(false)
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+  const [isEditorOpen, setIsEditorOpen] = useState(false)
   // Draft/versioned indicator per report, keyed by report file name.
   const [documentStatusByReport, setDocumentStatusByReport] = useState<Map<string, ReportDocumentStatus>>(new Map())
   const [deleteTargetReport, setDeleteTargetReport] = useState<string | null>(null)
@@ -131,7 +134,44 @@ function DocumentDependenciesPage({
   const [isLoadingDbReportBaseNames, setIsLoadingDbReportBaseNames] = useState(true)
   const [reportPage, setReportPage] = useState(1)
   const [reportSearch, setReportSearch] = useState('')
+  const [isDownloadingReports, setIsDownloadingReports] = useState(false)
+  const [reportsDownloadNotice, setReportsDownloadNotice] = useState<{
+    variant: 'warning' | 'info' | 'danger'
+    message: string
+  } | null>(null)
   const reportLoadSequence = useRef(0)
+
+  async function downloadReports() {
+    if (isDownloadingReports) return
+    setIsDownloadingReports(true)
+    setReportsDownloadNotice(null)
+    try {
+      const blob = await fetchReportsZip()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      try {
+        link.href = url
+        link.download = 'reports.zip'
+        document.body.appendChild(link)
+        link.click()
+      } finally {
+        link.remove()
+        URL.revokeObjectURL(url)
+      }
+    } catch (downloadError) {
+      const reason = downloadError instanceof ReportsDownloadError ? downloadError.reason : 'other'
+      setReportsDownloadNotice({
+        variant: reason === 'inProgress' ? 'warning' : reason === 'noReports' ? 'info' : 'danger',
+        message: t(reason === 'inProgress'
+          ? 'reports.downloadInProgress'
+          : reason === 'noReports'
+            ? 'reports.downloadNoReports'
+            : 'reports.downloadError'),
+      })
+    } finally {
+      setIsDownloadingReports(false)
+    }
+  }
 
   async function loadDbReportBaseNames() {
     setIsLoadingDbReportBaseNames(true)
@@ -636,6 +676,9 @@ function DocumentDependenciesPage({
         </div>
       </CardHeader>
       <CardBody>
+        {reportsDownloadNotice ? (
+          <Alert isInline variant={reportsDownloadNotice.variant} title={reportsDownloadNotice.message} />
+        ) : null}
         {reportsError ? <Alert isInline variant="warning" title={t('reports.couldNotLoadReports')}>{reportsError}</Alert> : null}
         {documentMessage ? <Alert isInline variant="info" title={documentMessage} /> : null}
         <div className="reports-workspace">
@@ -728,6 +771,18 @@ function DocumentDependenciesPage({
                 </MenuContent>
               </Menu>
             ) : null}
+            <div className="reports-list-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<DownloadIcon />}
+                onClick={() => void downloadReports()}
+                isDisabled={isDownloadingReports}
+                isLoading={isDownloadingReports}
+              >
+                {t('reports.downloadAll')}
+              </Button>
+            </div>
           </div>
           <section className="report-editor-panel" aria-live="polite">
             <div className="report-editor-heading">
@@ -738,19 +793,43 @@ function DocumentDependenciesPage({
                   </Title>
                 </FlexItem>
                 {selectedReportName && !isLoadingMarkdown ? (
-                  <FlexItem>{renderStatusLabel(selectedReportName)}</FlexItem>
+                  <>
+                    <FlexItem className="report-editor-actions-item">
+                      <div className="report-editor-actions">
+                        <Tooltip content={t('reports.edit')}>
+                          <Button
+                            type="button"
+                            variant="plain"
+                            icon={<PencilAltIcon />}
+                            aria-label={`${t('reports.edit')} ${selectedReportName}`}
+                            isDisabled={isSavingDocument}
+                            onClick={() => setIsEditorOpen(true)}
+                          />
+                        </Tooltip>
+                        <Tooltip content={t('reports.preview')}>
+                          <Button
+                            type="button"
+                            variant="plain"
+                            icon={<EyeIcon />}
+                            aria-label={`${t('reports.preview')} ${selectedReportName}`}
+                            onClick={() => setIsPreviewOpen(true)}
+                          />
+                        </Tooltip>
+                        <Tooltip content={t('reports.download')}>
+                          <Button
+                            type="button"
+                            variant="plain"
+                            icon={<DownloadIcon />}
+                            aria-label={`${t('reports.download')} ${selectedReportName}`}
+                            onClick={downloadMarkdown}
+                          />
+                        </Tooltip>
+                      </div>
+                    </FlexItem>
+                    <FlexItem>{renderStatusLabel(selectedReportName)}</FlexItem>
+                  </>
                 ) : null}
               </Flex>
-              {selectedReportName && !isLoadingMarkdown ? (
-                <div className="report-editor-actions">
-                  <Button type="button" variant="secondary" icon={<EyeIcon />} onClick={() => setIsPreviewOpen(true)}>
-                    {t('reports.preview')}
-                  </Button>
-                  <Button type="button" variant="secondary" icon={<DownloadIcon />} onClick={downloadMarkdown}>
-                    {t('reports.download')}
-                  </Button>
-                </div>
-              ) : null}
             </div>
             {deleteReportError ? (
               <Alert isInline variant="danger" title={t('reports.couldNotDeleteTitle')}>{deleteReportError}</Alert>
@@ -810,15 +889,6 @@ function DocumentDependenciesPage({
                   </div>
                   <small className="text-muted-foreground">{t('reports.selectCustomers')}</small>
                 </FormGroup>
-                <FormGroup className="document-control-form__markdown" label={t('reports.markdownContent')} isRequired fieldId="document-markdown-content">
-                  <TextArea
-                    id="document-markdown-content"
-                    className="report-markdown-editor"
-                    value={markdownContent}
-                    resizeOrientation="vertical"
-                    onChange={(_event, value) => setMarkdownContent(value)}
-                  />
-                </FormGroup>
                 <small>{t('reports.versionHelp')}</small>
                 <div className="document-control-form__actions">
                   <Button
@@ -848,6 +918,18 @@ function DocumentDependenciesPage({
         </div>
       </CardBody>
     </Card>
+    {isEditorOpen && selectedReportName ? (
+      <ReportMarkdownEditor
+        key={selectedReportName}
+        isOpen={!isPreviewOpen}
+        fileName={selectedReportName}
+        content={markdownContent}
+        onChange={setMarkdownContent}
+        saveContent={saveReportContent}
+        onPreview={() => setIsPreviewOpen(true)}
+        onClose={() => setIsEditorOpen(false)}
+      />
+    ) : null}
     <Modal
       className="report-preview-modal"
       width="min(76rem, 94vw)"
