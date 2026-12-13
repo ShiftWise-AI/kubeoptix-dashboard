@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
   allowedPR,
   nextVersion,
@@ -8,18 +9,39 @@ import {
 } from './ci_pipeline.mjs'
 
 describe('release pipeline helpers', () => {
-  it('allows only same-repository branches in the approved PR flow', () => {
+  it('allows only same-repository branches in the approved PR flow', async () => {
     const makePR = (base, head, fork = false) => ({
       base: { ref: base, repo: { full_name: 'ShiftWise-AI/kubeoptix-dashboard', id: 1 } },
       head: { ref: head, repo: { full_name: fork ? 'someone/fork' : 'ShiftWise-AI/kubeoptix-dashboard', id: fork ? 2 : 1 } },
     })
 
-    expect(allowedPR(makePR('develop', 'feature/ui'))).toBe(true)
-    expect(allowedPR(makePR('develop', 'fix/security'))).toBe(true)
-    expect(allowedPR(makePR('main', 'develop'))).toBe(true)
-    expect(allowedPR(makePR('main', 'fix/release'))).toBe(true)
-    expect(allowedPR(makePR('main', 'feature/ui'))).toBe(false)
-    expect(allowedPR(makePR('develop', 'feature/ui', true))).toBe(false)
+    const workflow = readFileSync(new URL('../.github/workflows/branch-limits.yml', import.meta.url), 'utf8')
+    const script = workflow.match(/          script: \|\n((?: {12}.*\n?)*)/)?.[1].replace(/^ {12}/gm, '')
+    expect(script).toBeTruthy()
+    const runWorkflow = new (Object.getPrototypeOf(async function () {}).constructor)('github', 'context', 'core', script)
+    const cases = [
+      [makePR('develop', 'feature/ui'), true],
+      [makePR('develop', 'fix/security'), true],
+      [makePR('main', 'develop'), true],
+      [makePR('main', 'fix/release'), true],
+      [makePR('main', 'copilot/fix-release-job'), true],
+      [makePR('main', 'copilot/fix-'), false],
+      [makePR('main', 'copilot/feature-ui'), false],
+      [makePR('develop', 'copilot/fix-release-job'), false],
+      [makePR('main', 'copilot/fix-release-job', true), false],
+      [makePR('main', 'feature/ui'), false],
+      [makePR('develop', 'feature/ui', true), false],
+    ]
+    for (const [pr, expected] of cases) {
+      expect(allowedPR(pr)).toBe(expected)
+      let failed = false
+      await runWorkflow(
+        { rest: { pulls: { get: async () => ({ data: pr }) } } },
+        { repo: { owner: 'ShiftWise-AI', repo: 'kubeoptix-dashboard' }, issue: { number: 1 } },
+        { setFailed: () => { failed = true } },
+      )
+      expect(!failed).toBe(expected)
+    }
   })
 
   it('selects the next patch using all published releases', () => {
