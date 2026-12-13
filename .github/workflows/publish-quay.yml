@@ -125,6 +125,7 @@ jobs:
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
           OPERATOR_TOKEN: ${{ secrets.OPERATOR_TOKEN }}
+          GH_TOKEN: ${{ secrets.OPERATOR_TOKEN }}
         run: |
           for name in QUAY_USERNAME QUAY_PASSWORD OPERATOR_TOKEN; do
             if [[ -z "${!name}" ]]; then
@@ -132,6 +133,10 @@ jobs:
               exit 1
             fi
           done
+          if ! gh api repos/ShiftWise-AI/kubeoptix-operator --jq '.permissions.push == true' | grep -qx true; then
+            echo '::error::OPERATOR_TOKEN must be valid and have write access to ShiftWise-AI/kubeoptix-operator'
+            exit 1
+          fi
       - name: Configure release identity
         run: |
           git config --global user.name 'github-actions[bot]'

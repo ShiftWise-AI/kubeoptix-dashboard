@@ -10,7 +10,11 @@ This repository is one component of the KubeOptix platform.
 
 ## Validation and releases
 
-Run the checks documented in the component README manually. Image builds, publication, and deployment are maintainer-managed manual operations.
+Run the checks documented in the component README manually. Releases from `main` are published by GitHub Actions; deployment remains a maintainer-managed manual operation.
+
+The `quay-release` environment requires `QUAY_USERNAME`, `QUAY_PASSWORD`, and an `OPERATOR_TOKEN` with access to `ShiftWise-AI/kubeoptix-operator`. For a fine-grained personal access token, grant **Contents: read and write** and **Pull requests: read and write**, and obtain any required organization approval. Rotate or reauthorize the secret if the release credential check fails.
+
+To resume a partially completed release, run the **Publish image to Quay** workflow on `main` with `source` set to the original full main merge commit SHA. The workflow reuses the reserved version and published image.
 
 ## Commands
 
