@@ -6,6 +6,7 @@ This repository is one component of the KubeOptix platform.
 
 - Keep only `develop` and `main`.
 - Start changes from `develop`; `main` is the production/release branch.
+- Local `feature/*` and `fix/*` branches may target `develop`; local `develop`, `fix/*`, and `copilot/fix-*` branches may target `main`.
 - Describe the change, impact, and validation when proposing a merge from `develop` to `main`.
 
 ## Validation and releases
