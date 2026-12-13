@@ -15,6 +15,13 @@ The main workflow is sequential:
 
 The reports screen also manages author and customer lists. A document can have multiple authors and customers; each author/customer combination is represented as a document record while a single report remains visible in the list. Saved reports are marked with their version, while drafts remain unsaved.
 
+The Light and Dark interfaces use the corporate PatternFly overrides in
+`src/styles/shiftwise-pf6-overrides.css`, imported after the PatternFly base styles.
+Controls use 6px corners and cards/modals use 8px corners. Connected workflow
+steps distinguish completed and active stages; namespace tables scroll within
+320px while the main page owns the operational scroll. System settings use a
+responsive two-column form, with a single-column layout on smaller screens.
+
 When a document is saved, the dashboard writes the edited Markdown to the reporter service, creates document/version records in the configuration service, and removes the raw file from the AI report repository. The saved document remains visible in the configuration database. It can also be exported as PDF; the dashboard rehydrates the file before requesting the reporter PDF endpoint when the source is no longer available on disk.
 
 ## Backend services and proxy routes

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@patternfly/react-core/dist/styles/base.css'
 import './tailwind.css'
 import './index.css'
+import './styles/shiftwise-pf6-overrides.css'
 import App from './App.tsx'
 import { I18nProvider } from './i18n'
 

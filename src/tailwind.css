@@ -1,9 +1,23 @@
+/*
+ * Tailwind CSS v4 coexisting with PatternFly v6:
+ * - Preflight is intentionally NOT imported, so PatternFly's base.css keeps ownership of the reset/typography.
+ * - Tailwind lives in cascade layers, while PatternFly's base.css is unlayered; unlayered styles always win,
+ *   so utilities never override PatternFly component internals (padding, border, background, color).
+ */
 @layer theme, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-@theme {
-  --color-muted-foreground: #6a717d;
-  --color-border: #d2d2d2;
+/* `dark:` follows the same class PatternFly uses to enable its dark theme on <html>. */
+@custom-variant dark (&:where(.pf-v6-theme-dark, .pf-v6-theme-dark *));
+
+/* Semantic colors resolved at runtime from PatternFly tokens, so utilities adapt to light/dark automatically. */
+@theme inline {
+  --color-muted-foreground: var(--pf-t--global--text--color--subtle);
+  --color-foreground: var(--pf-t--global--text--color--regular);
+  --color-border: var(--pf-t--global--border--color--default);
+  --color-surface: var(--pf-t--global--background--color--primary--default);
+  --color-surface-secondary: var(--pf-t--global--background--color--secondary--default);
+  --color-brand: var(--pf-t--global--color--brand--default);
 }

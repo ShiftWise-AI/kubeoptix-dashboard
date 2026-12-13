@@ -1,0 +1,314 @@
+/* Component-qualified selectors also override PF CSS loaded by React modules. */
+:root {
+  --pf-t--global--border--radius--pill: 6px;
+  --pf-t--global--border--radius--large: 8px;
+  --pf-t--global--border--radius--medium: 8px;
+  --pf-t--global--border--radius--small: 6px;
+  --pf-t--global--border--radius--tiny: 4px;
+  --pf-t--global--color--brand--default: #0066cc;
+  --pf-t--global--color--brand--hover: #004d99;
+  --pf-t--global--color--brand--clicked: #003366;
+  --pf-t--global--text--color--link--default: var(--pf-t--global--color--brand--default);
+  --pf-t--global--text--color--link--hover: var(--pf-t--global--color--brand--hover);
+  --pf-t--global--color--status--info--default: #0066cc;
+  --shiftwise-alert-info-bg: #eff6ff;
+  --shiftwise-alert-info-border: #93c5fd;
+  --shiftwise-alert-info-accent: #0066cc;
+  --shiftwise-selected-card-bg: #eff6ff;
+  --shiftwise-nav-active-bg: #0066cc;
+  --shiftwise-nav-active-text: #ffffff;
+  --shiftwise-complete-bg: #f0fdf4;
+}
+
+:root.pf-v6-theme-dark {
+  --pf-t--global--color--brand--default: #2563eb;
+  --pf-t--global--color--brand--hover: #3b82f6;
+  --pf-t--global--color--brand--clicked: #1d4ed8;
+  --pf-t--global--color--status--info--default: #3b82f6;
+  --shiftwise-alert-info-bg: rgba(30, 58, 138, 0.28);
+  --shiftwise-alert-info-border: rgba(59, 130, 246, 0.45);
+  --shiftwise-alert-info-accent: #3b82f6;
+  --shiftwise-selected-card-bg: rgba(37, 99, 235, 0.14);
+  --shiftwise-nav-active-bg: rgba(37, 99, 235, 0.22);
+  --shiftwise-complete-bg: rgba(22, 163, 74, 0.08);
+}
+
+.pf-v6-c-button {
+  --pf-v6-c-button--BorderRadius: 6px !important;
+  border-radius: 6px !important;
+  font-weight: 500;
+}
+
+.pf-v6-c-button,
+.pf-v6-c-nav__link {
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+
+.pf-v6-c-button.pf-m-primary:not(.pf-m-danger, .pf-m-disabled, :disabled) {
+  background-color: var(--pf-t--global--color--brand--default);
+  color: #ffffff;
+}
+
+.pf-v6-c-button.pf-m-primary:not(.pf-m-danger, .pf-m-disabled, :disabled):is(:hover, :focus-visible) {
+  background-color: var(--pf-t--global--color--brand--hover);
+}
+
+.pf-v6-c-button.pf-m-primary:not(.pf-m-danger, .pf-m-disabled, :disabled):active {
+  background-color: var(--pf-t--global--color--brand--clicked);
+}
+
+.pf-v6-theme-dark .pf-v6-c-button:is(:disabled, .pf-m-disabled) {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  color: rgba(255, 255, 255, 0.35) !important;
+  --pf-v6-c-button--BorderColor: rgba(255, 255, 255, 0.1);
+  --pf-v6-c-button--BorderWidth: 1px;
+}
+
+.pf-v6-theme-dark .pf-v6-c-button:is(:disabled, .pf-m-disabled)::after {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  border-width: 1px !important;
+}
+
+.pf-v6-c-label {
+  --pf-v6-c-label--BorderRadius: 6px !important;
+  border-radius: 6px !important;
+}
+
+.pf-v6-c-alert {
+  --pf-v6-c-alert--BorderRadius: 6px !important;
+  border-radius: 6px !important;
+}
+
+.pf-v6-c-alert.pf-m-info {
+  background-color: var(--shiftwise-alert-info-bg) !important;
+  border: 1px solid var(--shiftwise-alert-info-border) !important;
+  border-inline-start: 4px solid var(--shiftwise-alert-info-accent) !important;
+}
+
+.pf-v6-c-alert.pf-m-info::before {
+  border: 0 !important;
+}
+
+.pf-v6-c-alert.pf-m-info .pf-v6-c-alert__icon {
+  color: var(--shiftwise-alert-info-accent) !important;
+}
+
+.pf-v6-c-card {
+  --pf-v6-c-card--BorderRadius: 8px !important;
+  border-radius: 8px !important;
+}
+
+.pf-v6-c-card.pf-m-selectable.pf-m-selected {
+  --pf-v6-c-card--BorderColor: #3b82f6;
+  --pf-v6-c-card--BorderWidth: 1.5px;
+  background-color: var(--shiftwise-selected-card-bg) !important;
+  border-color: #3b82f6 !important;
+}
+
+.pf-v6-c-card.analysis-method-card {
+  --pf-v6-c-card--m-selectable--m-selected--BorderWidth: 1.5px;
+  --pf-v6-c-card--m-selectable--m-selected--focus--BorderWidth: 1.5px;
+  --pf-v6-c-card--m-selectable--m-selected--BorderColor: #3b82f6;
+  --pf-v6-c-card--m-selectable--m-selected--focus--BorderColor: #3b82f6;
+}
+
+.analysis-method-card.pf-m-selected .pf-v6-c-radio__label::before {
+  background-color: transparent;
+}
+
+.analysis-method-warning .pf-v6-c-button.pf-m-link {
+  color: var(--pf-t--global--color--brand--default);
+}
+
+.analysis-method-warning .pf-v6-c-button.pf-m-link:is(:hover, :focus-visible) {
+  color: var(--pf-t--global--color--brand--hover);
+}
+
+.pf-v6-c-form-control,
+.pf-v6-c-text-input-group,
+.pf-v6-c-menu-toggle,
+.pf-v6-c-table {
+  border-radius: 6px !important;
+}
+
+.pf-v6-c-modal-box {
+  border-radius: 8px !important;
+}
+
+.pf-v6-c-nav__link.pf-m-current {
+  background-color: var(--shiftwise-nav-active-bg) !important;
+  color: var(--shiftwise-nav-active-text) !important;
+  border-inline-start: 3px solid #3b82f6 !important;
+  border-radius: 0 6px 6px 0 !important;
+  font-weight: 600;
+}
+
+.pf-v6-c-nav__link.pf-m-current::before,
+.pf-v6-c-nav__link.pf-m-current::after {
+  border: 0;
+}
+
+.dashboard-page .pf-v6-c-page__main-container {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  min-block-size: 0;
+  block-size: 100%;
+  overflow: hidden;
+}
+
+.dashboard-page .pf-v6-c-page__main {
+  min-block-size: 0;
+}
+
+.dashboard-page .pf-v6-c-page__main-section {
+  flex-shrink: 0;
+  overflow: visible;
+  background: transparent;
+}
+
+.namespace-selector-toolbar .pf-v6-c-toolbar__group.pf-m-action-group {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.workflow-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.workflow-step {
+  position: relative;
+  border: 1px solid var(--pf-t--global--border--color--default);
+  border-radius: 8px;
+  background: var(--pf-t--global--background--color--primary--default);
+  min-inline-size: 0;
+}
+
+.workflow-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(100% + 1px);
+  inset-block-start: 50%;
+  inline-size: 1.5rem;
+  block-size: 2px;
+  background: var(--pf-t--global--border--color--default);
+}
+
+.workflow-step--info {
+  border-color: var(--shiftwise-alert-info-accent);
+  background: var(--shiftwise-selected-card-bg);
+}
+
+.workflow-step--success {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: var(--shiftwise-complete-bg);
+}
+
+.workflow-step--info::after {
+  background: var(--shiftwise-alert-info-accent) !important;
+}
+
+.workflow-step--success::after {
+  background: #16a34a !important;
+}
+
+.workflow-step-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 1rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pf-t--global--text--color--regular);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.workflow-step-link:disabled {
+  cursor: not-allowed;
+}
+
+.workflow-step-link:not(:disabled):hover {
+  background: var(--shiftwise-selected-card-bg);
+}
+
+.workflow-step-link:focus-visible {
+  outline: 2px solid var(--shiftwise-alert-info-accent);
+  outline-offset: 3px;
+}
+
+.workflow-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  background: var(--pf-t--global--background--color--secondary--default);
+  color: var(--pf-t--global--text--color--subtle);
+  font-weight: 600;
+}
+
+.workflow-step--info .workflow-step-icon {
+  background: var(--pf-t--global--color--brand--default);
+  color: #ffffff;
+}
+
+.workflow-step--success .workflow-step-icon {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.workflow-step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.workflow-step-title {
+  font-size: clamp(0.9rem, 0.85rem + 0.2vw, 1rem);
+  font-weight: 600;
+}
+
+.workflow-step-description {
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: clamp(0.8rem, 0.75rem + 0.2vw, 0.9rem);
+  overflow-wrap: anywhere;
+}
+
+.settings-edit-modal .pf-v6-c-modal-box__header {
+  border-block-end: 1px solid var(--pf-t--global--border--color--default);
+}
+
+.settings-edit-modal .pf-v6-c-modal-box__footer {
+  border-block-start: 1px solid var(--pf-t--global--border--color--default);
+  padding-block-start: var(--pf-t--global--spacer--md);
+}
+
+@media (max-width: 47.99rem) {
+  .workflow-stepper {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .workflow-step:not(:last-child)::after {
+    inset-inline-start: 2rem;
+    inset-block-start: calc(100% + 1px);
+    inline-size: 2px;
+    block-size: 1rem;
+  }
+}

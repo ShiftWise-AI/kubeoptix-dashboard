@@ -1,5 +1,6 @@
 export { I18nProvider } from './I18nProvider'
 export { useI18n } from './useI18n'
+export { useDateTimeFormatter } from './useDateTimeFormatter'
 export {
   DEFAULT_LANGUAGE,
   DEFAULT_LOCALE,

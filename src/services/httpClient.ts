@@ -1,12 +1,17 @@
+/** Generic client-side failure category; undefined when the message comes from the API itself. */
+export type ApiErrorReason = 'timeout' | 'network' | 'invalidResponse' | 'status'
+
 export class ApiRequestError extends Error {
   readonly statusCode: number
   readonly payload: unknown
+  readonly failureKind?: ApiErrorReason
 
-  constructor(message: string, statusCode: number, payload: unknown) {
+  constructor(message: string, statusCode: number, payload: unknown, failureKind?: ApiErrorReason) {
     super(message)
     this.name = 'ApiRequestError'
     this.statusCode = statusCode
     this.payload = payload
+    this.failureKind = failureKind
   }
 }
 
@@ -45,13 +50,14 @@ export async function executeRequest(
     })
   } catch (error) {
     if (controller?.signal.aborted) {
-      throw new ApiRequestError(`Request timed out after ${timeoutMs} ms.`, 408, null)
+      throw new ApiRequestError(`Request timed out after ${timeoutMs} ms.`, 408, null, 'timeout')
     }
 
     throw new ApiRequestError(
       error instanceof Error ? error.message : 'Could not reach the API.',
       0,
       null,
+      'network',
     )
   } finally {
     if (timeoutId !== undefined) {
@@ -65,19 +71,21 @@ export async function executeRequest(
   try {
     payload = text ? JSON.parse(text) : { status: response.statusText }
   } catch {
-    throw new ApiRequestError('The API returned an invalid response.', response.status, text)
+    throw new ApiRequestError('The API returned an invalid response.', response.status, text, 'invalidResponse')
   }
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('kubeoptix-auth-expired'))
     }
+    const hasApiMessage = typeof payload === 'object' && payload !== null && 'error' in payload
     throw new ApiRequestError(
-      typeof payload === 'object' && payload !== null && 'error' in payload
+      hasApiMessage
         ? String((payload as Record<string, unknown>).error)
         : `Request failed with status ${response.status}`,
       response.status,
       payload,
+      hasApiMessage ? undefined : 'status',
     )
   }
 
