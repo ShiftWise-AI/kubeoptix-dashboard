@@ -194,6 +194,8 @@ export type TranslationDictionary = {
   'reports.loadingReports': string
   'reports.noReports': string
   'reports.reportFiles': string
+  'reports.search': string
+  'reports.noSearchResults': string
   'reports.deleteReport': string
   'reports.selectReport': string
   'reports.preview': string
@@ -202,6 +204,20 @@ export type TranslationDictionary = {
   'reports.couldNotLoadTitle': string
   'reports.chooseReport': string
   'reports.loadingReport': string
+  'reports.paginationItems': string
+  'reports.paginationItemsPerPage': string
+  'reports.paginationOf': string
+  'reports.paginationPage': string
+  'reports.paginationPages': string
+  'reports.paginationLabel': string
+  'reports.paginationCount': string
+  'reports.paginationSummary': string
+  'reports.paginationPerPageSuffix': string
+  'reports.paginationCurrentPage': string
+  'reports.paginationFirstPage': string
+  'reports.paginationPreviousPage': string
+  'reports.paginationNextPage': string
+  'reports.paginationLastPage': string
   'reports.documentName': string
   'reports.documentNameHelp': string
   'reports.documentTitle': string
