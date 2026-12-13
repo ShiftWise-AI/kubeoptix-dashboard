@@ -69,6 +69,13 @@ export type TranslationDictionary = {
   'harvester.statusRetry': string
   'harvester.deleteModalBody': string
   'harvester.assessmentFiles': string
+  'harvester.downloadDump': string
+  'harvester.downloadError': string
+  'harvester.downloadNotFound': string
+  'harvester.downloadCollectionRunning': string
+  'harvester.downloadArchiveFailed': string
+  'harvester.downloadEmpty': string
+  'harvester.downloadInvalidPath': string
   'harvester.loadingAssessmentFiles': string
   'harvester.assessmentTree': string
   'harvester.noAssessmentFiles': string

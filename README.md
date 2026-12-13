@@ -9,7 +9,7 @@ React + TypeScript web dashboard for operating the ShiftWise AI / KubeOptix asse
 The main workflow is sequential:
 
 1. Configuration: creates the single system configuration record, sets the language and default extraction method, configures model and API-key fields, and optionally uploads a PNG, JPEG, WEBP, or SVG logo (maximum 2 MB). The rest of the operational workflow remains unavailable until this record exists.
-2. Harvester: selects namespaces, starts assessment collection, monitors progress, inspects the collected tree, and removes data when needed.
+2. Harvester: selects namespaces, starts assessment collection, monitors progress, inspects the collected tree, downloads the assessment ZIP, and removes data when needed.
 3. Analyzer: selects namespaces and runs generative (LLM) or predictive (machine learning) analysis. Long-running jobs are polled until completion.
 4. Reports: reviews generated Markdown reports, edits content, views or downloads Markdown, and saves document versions with metadata.
 
@@ -31,6 +31,16 @@ The browser calls only the dashboard's local routes. During development, Vite pr
 | `/api/settings/*` | System settings, logo, authors, customers, documents, and versions |
 
 The proxy keeps upstream service URLs out of the browser and provides a single entry point for the frontend.
+
+The Harvester assessment files dialog has a **Download** button in its footer.
+It calls `GET /assessment/download` through the same authenticated
+proxy as collection requests, downloads an `application/zip` Blob, and uses
+`Content-Disposition` for the filename (falling back to `assessment.zip`).
+The button shows loading feedback and is disabled during collection, download,
+deletion, or when the assessment tree has no files. A `409` starts polling
+`/collect/status` until collection completes; `404` and `422` show unavailable/empty
+assessment messages. Download failures allow retries, while invalid-path incidents
+show a generic technical message and are logged to the browser console.
 
 ## Technology stack
 
@@ -184,7 +194,7 @@ The project includes a Helm chart in `helm/kubeoptix-dashboard` that creates:
 - a `Service` and an HTTPS `Route` with HTTP-to-HTTPS redirection;
 - a `ValidatingAdmissionPolicy` and binding that prevent scaling below one replica.
 
-The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, and then installs the workload resources. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
+The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, verifies the pushed image digest, and then installs the workload resources with the immutable image reference. It explicitly restarts the StatefulSet (even when the image digest is unchanged), waits for the rollout, and checks the running image digest before cleanup. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
 
 ### OpenShift authentication
 

@@ -95,6 +95,9 @@ helm upgrade --install "${RELEASE_NAME}" "${CHART_DIR}" \
   --set-string dashboard.image="${IMAGE_REFERENCE}" \
   --set buildOnly=false
 
+printf 'Reiniciando o StatefulSet apos o build e push da imagem...\n'
+oc rollout restart "statefulset/${RELEASE_NAME}" --namespace "${NAMESPACE}"
+
 printf 'Validando o rollout e o digest em execucao...\n'
 oc rollout status "statefulset/${RELEASE_NAME}" --namespace "${NAMESPACE}" --timeout=5m
 RUNNING_IMAGE_IDS="$(oc get pods \
