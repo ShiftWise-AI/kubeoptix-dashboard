@@ -9,11 +9,20 @@ React + TypeScript web dashboard for operating the ShiftWise AI / KubeOptix asse
 The main workflow is sequential:
 
 1. Configuration: creates the single system configuration record, sets the language and default extraction method, configures model and API-key fields, and optionally uploads a PNG, JPEG, WEBP, or SVG logo (maximum 2 MB). The rest of the operational workflow remains unavailable until this record exists.
-2. Harvester: selects namespaces, starts assessment collection, monitors progress, inspects the collected tree, and removes data when needed.
+2. Harvester: selects namespaces, starts assessment collection, monitors progress, inspects the collected tree, downloads the assessment ZIP, and removes data when needed.
 3. Analyzer: selects namespaces and runs generative (LLM) or predictive (machine learning) analysis. Long-running jobs are polled until completion.
 4. Reports: reviews generated Markdown reports, edits content, views or downloads Markdown, and saves document versions with metadata.
 
+The language selector in the top bar updates the entire dashboard and saves the language in the global system settings. The saved language is loaded on startup. If saving fails, the dashboard restores the previous language and displays an error. Before the first setup is saved, the selector sets the language for the setup form without creating a settings record.
+
 The reports screen also manages author and customer lists. A document can have multiple authors and customers; each author/customer combination is represented as a document record while a single report remains visible in the list. Saved reports are marked with their version, while drafts remain unsaved.
+
+The Light and Dark interfaces use the corporate PatternFly overrides in
+`src/styles/shiftwise-pf6-overrides.css`, imported after the PatternFly base styles.
+Controls use 6px corners and cards/modals use 8px corners. Connected workflow
+steps distinguish completed and active stages; namespace tables scroll within
+320px while the main page owns the operational scroll. System settings use a
+responsive two-column form, with a single-column layout on smaller screens.
 
 When a document is saved, the dashboard writes the edited Markdown to the reporter service, creates document/version records in the configuration service, and removes the raw file from the AI report repository. The saved document remains visible in the configuration database. It can also be exported as PDF; the dashboard rehydrates the file before requesting the reporter PDF endpoint when the source is no longer available on disk.
 
@@ -31,6 +40,16 @@ The browser calls only the dashboard's local routes. During development, Vite pr
 | `/api/settings/*` | System settings, logo, authors, customers, documents, and versions |
 
 The proxy keeps upstream service URLs out of the browser and provides a single entry point for the frontend.
+
+The Harvester assessment files dialog has a **Download** button in its footer.
+It calls `GET /assessment/download` through the same authenticated
+proxy as collection requests, downloads an `application/zip` Blob, and uses
+`Content-Disposition` for the filename (falling back to `assessment.zip`).
+The button shows loading feedback and is disabled during collection, download,
+deletion, or when the assessment tree has no files. A `409` starts polling
+`/collect/status` until collection completes; `404` and `422` show unavailable/empty
+assessment messages. Download failures allow retries, while invalid-path incidents
+show a generic technical message and are logged to the browser console.
 
 ## Technology stack
 
@@ -101,6 +120,49 @@ npm run lint      # Run oxlint
 ```
 
 During development, the browser uses local frontend routes and Vite proxies upstream services without exposing their URLs to the client.
+
+The reports list ends with a Download all (ZIP) button that calls core-ai's
+`GET /api/reports/download` and saves the ZIP as `reports.zip`. It shows a loading
+indicator while requesting the archive and displays inline notifications when a
+report is still being generated, no reports are available, or the request fails.
+The selected report's filename has icon buttons for preview and individual
+Markdown download, identified by tooltips and accessible labels.
+The edit icon opens a separate Markdown editor with Preview and Close buttons.
+It saves changed file content every five seconds without creating document
+versions. Closing flushes pending changes; save failures keep the editor open
+with an inline error and retry automatically. Document versioning remains a
+separate action, and the existing preview is unchanged.
+
+### Local dashboard with OpenShift APIs
+
+With Bash, the OpenShift CLI (`oc`), installed npm dependencies, and an active
+`oc login` session, run:
+
+```bash
+npm run dev:openshift
+# Optional: use a different namespace
+npm run dev:openshift -- my-namespace
+```
+
+This starts the local dashboard at `http://127.0.0.1:5173` with hot reload and
+forwards the cluster APIs to loopback-only ports:
+
+| Service | Local port |
+| --- | --- |
+| `harvester-api` | 18001 |
+| `analyzer-api` | 18002 |
+| `reporter-api` | 18003 |
+| `core-ai-api` | 18004 |
+| `configurations-api` | 18005 |
+
+The default namespace is `shiftwise-ai`. The command overrides the API URLs only
+for its Vite process; it does not modify environment files or cluster resources.
+Press `Ctrl+C` to stop the dashboard and all its port-forwards. A failed
+port-forward stops the session; restart the command after a pod restart.
+
+Requests use the real cluster data: collection, analysis, saving and deletion
+affect the cluster. The local development server bypasses dashboard OAuth;
+keep it bound to loopback.
 
 ## Environment configuration
 
@@ -184,7 +246,7 @@ The project includes a Helm chart in `helm/kubeoptix-dashboard` that creates:
 - a `Service` and an HTTPS `Route` with HTTP-to-HTTPS redirection;
 - a `ValidatingAdmissionPolicy` and binding that prevent scaling below one replica.
 
-The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, and then installs the workload resources. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
+The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, verifies the pushed image digest, and then installs the workload resources with the immutable image reference. It explicitly restarts the StatefulSet (even when the image digest is unchanged), waits for the rollout, and checks the running image digest before cleanup. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
 
 ### OpenShift authentication
 

@@ -1,63 +1,53 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
+  ActionList,
+  ActionListItem,
   Alert,
   Button,
   Card,
   CardBody,
+  CardFooter,
   CardHeader,
-  Checkbox,
-  Divider,
-  Dropdown,
-  DropdownGroup,
-  DropdownItem,
-  DropdownList,
+  CardTitle,
+  Content,
   Flex,
   FlexItem,
   Form,
-  FormGroup,
-  Masthead,
-  MastheadBrand,
-  MastheadContent,
-  MenuToggle,
+  Grid,
+  GridItem,
+  Label,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
   ModalVariant,
-  Nav,
-  NavItem,
-  NavList,
   Page,
   PageSection,
-  PageSidebar,
   Progress,
-  Radio,
   Spinner,
-  TextInput,
-  TreeView,
   Title,
+  TreeView,
 } from '@patternfly/react-core'
 import type { TreeViewDataItem } from '@patternfly/react-core'
 import {
-  ChartLineIcon,
+  ArrowRightIcon,
+  CpuIcon,
+  DownloadIcon,
+  ExclamationTriangleIcon,
   FileAltIcon,
   FolderIcon,
   FolderOpenIcon,
-  MoonIcon,
+  MagicIcon,
   PlayIcon,
-  SignOutAltIcon,
-  SunIcon,
   TrashIcon,
-  UserIcon,
 } from '@patternfly/react-icons'
 import ConfigurationsPage from './ConfigurationsPage'
 import DocumentDependenciesPage from './DocumentDependenciesPage'
 import type { DocumentReport } from './DocumentDependenciesPage'
 import { EmptyListState, SkeletonList } from './components/ListStates'
 import dashboardLogo from '../image/logo.png'
-import { fetchSystemSettings } from './services/settingsService'
-import type { SystemSettings } from './services/settingsService'
+import { fetchSystemSettings, updateSystemSettings, type Language, type SystemSettings } from './services/settingsService'
 import { useI18n, type TranslationKey } from './i18n'
 import {
   ANALYZER_ASSESSMENT_NAMESPACES_PATH,
@@ -69,15 +59,21 @@ import {
 import { ApiRequestError, executeRequest } from './services/httpClient'
 import { runAnalysis, type AnalysisMode } from './services/analysisService'
 import { fetchAuthSession, logout, type AuthSession } from './services/authService'
+import { downloadAssessment, getAssessmentDownloadErrorKey } from './services/harvesterService'
+import { formatUiMessage, hasMessageKey, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
+import { useColorScheme } from './theme/colorScheme'
+import { AppMasthead } from './components/shell/AppMasthead'
+import { AppSidebar } from './components/shell/AppSidebar'
+import { WorkflowStepper, type WorkflowStep } from './components/shell/WorkflowStepper'
+import { NamespaceSelector } from './components/namespaces/NamespaceSelector'
+import type { MenuKey } from './components/shell/types'
 
-type MenuKey = 'harvester' | 'analyzer' | 'reports' | 'configurations'
-type ColorScheme = 'system' | 'light' | 'dark'
 
 type ApiResponseState = {
   pending: boolean
   statusCode: number | null
   payload: unknown
-  error: string | null
+  error: UiMessage | null
 }
 
 type AnalyzerReportFile = {
@@ -85,9 +81,14 @@ type AnalyzerReportFile = {
   createdAt: string | null
 }
 
+type SystemSettingsState =
+  | { status: 'loading' }
+  | { status: 'error'; error: UiMessage }
+  | { status: 'ready'; settings: SystemSettings | null }
+
 const MESSAGE_DISMISS_DELAY_MS = 10_000
 
-function useAutoDismissMessage(message: string | null, clearMessage: () => void) {
+function useAutoDismissMessage(message: UiMessage | string | null, clearMessage: () => void) {
   const clearMessageRef = useRef(clearMessage)
   clearMessageRef.current = clearMessage
 
@@ -175,22 +176,22 @@ function normalizeNamespacesResponse(payload: unknown): string[] {
   return []
 }
 
-function normalizeCollectionProgress(payload: unknown, invalidMessage: string): number {
+function normalizeCollectionProgress(payload: unknown): number {
   const rawProgress = typeof payload === 'number' ? payload : Number(payload)
 
   if (!Number.isFinite(rawProgress)) {
-    throw new Error(invalidMessage)
+    throw new LocalizedError('harvester.invalidProgress')
   }
 
   return Math.min(100, Math.max(0, rawProgress))
 }
 
-function normalizeProgressResponse(payload: unknown, invalidMessage: string): number {
+function normalizeProgressResponse(payload: unknown): number {
   if (typeof payload === 'object' && payload !== null && 'progress' in payload) {
-    return normalizeCollectionProgress((payload as Record<string, unknown>).progress, invalidMessage)
+    return normalizeCollectionProgress((payload as Record<string, unknown>).progress)
   }
 
-  return normalizeCollectionProgress(payload, invalidMessage)
+  return normalizeCollectionProgress(payload)
 }
 
 // core-ai status responses may include the file currently being analyzed (current_file).
@@ -217,27 +218,20 @@ function extractFileProgress(payload: unknown): { processed: number; total: numb
   }
 }
 
-function normalizeAssessmentTree(
-  payload: unknown,
-  parentPath = '',
-  messages: { invalidTree: string; invalidNode: string } = {
-    invalidTree: 'Invalid assessment file tree.',
-    invalidNode: 'Invalid assessment file tree node.',
-  },
-): TreeViewDataItem {
+function normalizeAssessmentTree(payload: unknown, parentPath = ''): TreeViewDataItem {
   if (typeof payload !== 'object' || payload === null) {
-    throw new Error(messages.invalidTree)
+    throw new LocalizedError('harvester.invalidFileTree')
   }
 
   const node = payload as Record<string, unknown>
   if (typeof node.name !== 'string' || (node.type !== 'directory' && node.type !== 'file')) {
-    throw new Error(messages.invalidNode)
+    throw new LocalizedError('harvester.invalidFileTreeNode')
   }
 
   const path = `${parentPath}/${node.name}`
   const isDirectory = node.type === 'directory'
   const children = Array.isArray(node.children)
-    ? node.children.map((child) => normalizeAssessmentTree(child, path, messages))
+    ? node.children.map((child) => normalizeAssessmentTree(child, path))
     : []
 
   return {
@@ -395,51 +389,59 @@ async function deleteReportContent(fileName: string): Promise<void> {
   }
 }
 
+type AnalysisMethodOption = {
+  mode: AnalysisMode
+  icon: ReactNode
+  titleKey: TranslationKey
+  descriptionKey: TranslationKey
+}
+
+const analysisMethodOptions: readonly AnalysisMethodOption[] = [
+  { mode: 'predictive', icon: <CpuIcon />, titleKey: 'analyzer.modeMl', descriptionKey: 'analyzer.modeMlDescription' },
+  { mode: 'generative', icon: <MagicIcon />, titleKey: 'analyzer.modeLlm', descriptionKey: 'analyzer.modeLlmDescription' },
+]
+
 function App() {
-  const { t, setLanguage, locale } = useI18n()
-  const [colorScheme, setColorScheme] = useState<ColorScheme>(() => {
-    const savedValue = window.localStorage.getItem('kubeoptix-color-scheme')
-    if (savedValue === 'dark' || savedValue === 'light') {
-      return savedValue
-    }
-    return 'system'
-  })
+  const { t, language, setLanguage, locale } = useI18n()
+  const { colorScheme, setColorScheme } = useColorScheme()
   const [authSession, setAuthSession] = useState<AuthSession | null>(null)
-  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
   const [authError, setAuthError] = useState(false)
-  const [systemPrefersDark, setSystemPrefersDark] = useState(() => (
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-  ))
   const [activeMenu, setActiveMenu] = useState<MenuKey>('harvester')
-  const [isSystemConfigured, setIsSystemConfigured] = useState<boolean | null>(null)
+  const [systemSettingsState, setSystemSettingsState] = useState<SystemSettingsState>({ status: 'loading' })
+  const [isSavingSettings, setIsSavingSettings] = useState(false)
+  const [isSavingLanguage, setIsSavingLanguage] = useState(false)
+  const [languageSaveError, setLanguageSaveError] = useState<UiMessage | null>(null)
   const [availableNamespaces, setAvailableNamespaces] = useState<string[]>([])
   const [selectedNamespaces, setSelectedNamespaces] = useState<string[]>([])
-  const [namespaceFilter, setNamespaceFilter] = useState('')
   const [isLoadingNamespaces, setIsLoadingNamespaces] = useState(false)
-  const [loadNamespacesError, setLoadNamespacesError] = useState<string | null>(null)
+  const [loadNamespacesError, setLoadNamespacesError] = useState<UiMessage | null>(null)
   const [availableAnalyzerNamespaces, setAvailableAnalyzerNamespaces] = useState<string[]>([])
   const [selectedAnalyzerNamespaces, setSelectedAnalyzerNamespaces] = useState<string[]>([])
-  const [analyzerNamespaceFilter, setAnalyzerNamespaceFilter] = useState('')
   const [isLoadingAnalyzerNamespaces, setIsLoadingAnalyzerNamespaces] = useState(false)
-  const [loadAnalyzerNamespacesError, setLoadAnalyzerNamespacesError] = useState<string | null>(null)
+  const [loadAnalyzerNamespacesError, setLoadAnalyzerNamespacesError] = useState<UiMessage | null>(null)
   const [hasAttemptedAutoLoadAnalyzerNamespaces, setHasAttemptedAutoLoadAnalyzerNamespaces] = useState(false)
+  const [hasLoadedAnalyzerNamespaces, setHasLoadedAnalyzerNamespaces] = useState(false)
   const [mode, setMode] = useState<AnalysisMode>('predictive')
+  const [defaultAnalysisMode, setDefaultAnalysisMode] = useState<AnalysisMode | null>(null)
+  const [isLlmModelConfigured, setIsLlmModelConfigured] = useState<boolean | null>(null)
   const [isLlmWarningModalOpen, setIsLlmWarningModalOpen] = useState(false)
   const [isDeleteAssessmentModalOpen, setIsDeleteAssessmentModalOpen] = useState(false)
   const [isAssessmentFilesModalOpen, setIsAssessmentFilesModalOpen] = useState(false)
   const [analyzerReports, setAnalyzerReports] = useState<AnalyzerReportFile[]>([])
   const [isLoadingAnalyzerReports, setIsLoadingAnalyzerReports] = useState(false)
-  const [analyzerReportsError, setAnalyzerReportsError] = useState<string | null>(null)
+  const [analyzerReportsError, setAnalyzerReportsError] = useState<UiMessage | null>(null)
   const [assessmentTree, setAssessmentTree] = useState<TreeViewDataItem[]>([])
   const [isLoadingAssessmentTree, setIsLoadingAssessmentTree] = useState(false)
-  const [assessmentTreeError, setAssessmentTreeError] = useState<string | null>(null)
+  const [assessmentTreeError, setAssessmentTreeError] = useState<UiMessage | null>(null)
+  const [isDownloadingAssessment, setIsDownloadingAssessment] = useState(false)
+  const [assessmentDownloadError, setAssessmentDownloadError] = useState<UiMessage | null>(null)
   const [isCollectionInProgress, setIsCollectionInProgress] = useState(false)
   const [isCollectionStatusPolling, setIsCollectionStatusPolling] = useState(false)
   const [hasCollectionStarted, setHasCollectionStarted] = useState(false)
   const [hasCollectionSucceeded, setHasCollectionSucceeded] = useState(false)
   const [collectionProgress, setCollectionProgress] = useState(0)
   const [collectionCompletionMessage, setCollectionCompletionMessage] = useState<TranslationKey | null>(null)
-  const [collectionStatusError, setCollectionStatusError] = useState<string | null>(null)
+  const [collectionStatusError, setCollectionStatusError] = useState<UiMessage | null>(null)
   const [isAnalyzerStatusPolling, setIsAnalyzerStatusPolling] = useState(false)
   const [isPredictiveStatusPolling, setIsPredictiveStatusPolling] = useState(false)
   const [predictiveExecutionId, setPredictiveExecutionId] = useState<string | null>(null)
@@ -449,14 +451,24 @@ function App() {
   const [analyzerCurrentFile, setAnalyzerCurrentFile] = useState<string | null>(null)
   const [analyzerFilesProgress, setAnalyzerFilesProgress] = useState({ processed: 0, total: 0 })
   const [analyzerCompletionMessage, setAnalyzerCompletionMessage] = useState<TranslationKey | null>(null)
-  const [analyzerStatusError, setAnalyzerStatusError] = useState<string | null>(null)
-  const [predictiveStatusError, setPredictiveStatusError] = useState<string | null>(null)
+  const [analyzerStatusError, setAnalyzerStatusError] = useState<UiMessage | null>(null)
+  const [predictiveStatusError, setPredictiveStatusError] = useState<UiMessage | null>(null)
 
   const [collectResponse, setCollectResponse] = useState<ApiResponseState>(initialResponseState)
   const [cleanupAssessmentResponse, setCleanupAssessmentResponse] = useState<ApiResponseState>(initialResponseState)
-  const [, setRunResponse] = useState<ApiResponseState>(initialResponseState)
+  const [runResponse, setRunResponse] = useState<ApiResponseState>(initialResponseState)
 
   const mastheadLogo = dashboardLogo
+  const systemSettings = systemSettingsState.status === 'ready' ? systemSettingsState.settings : undefined
+  const isSystemConfigured = systemSettings === undefined ? null : systemSettings !== null
+  const hasAssessmentContent = assessmentTree.some(function hasFiles(node): boolean {
+    return node.children === undefined || node.children.some(hasFiles)
+  })
+  const isAssessmentDownloadDisabled = isCollectionInProgress
+    || collectResponse.pending
+    || isDownloadingAssessment
+    || cleanupAssessmentResponse.pending
+    || !hasAssessmentContent
   const collectionCompleted = hasCollectionSucceeded && !isCollectionInProgress && !collectResponse.error
   const analysisCompleted = hasAnalyzerStarted
     && !isAnalyzerInProgress
@@ -470,12 +482,51 @@ function App() {
   useAutoDismissMessage(collectionStatusError, () => setCollectionStatusError(null))
   useAutoDismissMessage(analyzerStatusError, () => setAnalyzerStatusError(null))
   useAutoDismissMessage(predictiveStatusError, () => setPredictiveStatusError(null))
+  useAutoDismissMessage(languageSaveError, () => setLanguageSaveError(null))
   useAutoDismissMessage(collectionCompletionMessage, () => {
     setCollectionCompletionMessage(null)
     setHasCollectionStarted(false)
     setCollectionProgress(0)
   })
   useAutoDismissMessage(analyzerCompletionMessage, () => setAnalyzerCompletionMessage(null))
+
+  async function handleDownloadAssessment() {
+    if (isAssessmentDownloadDisabled) {
+      return
+    }
+    setIsDownloadingAssessment(true)
+    setAssessmentDownloadError(null)
+    try {
+      const archive = await downloadAssessment()
+      const url = URL.createObjectURL(archive.blob)
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = archive.filename
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    } catch (error) {
+      console.error('Error downloading assessment:', error)
+      const errorKey = getAssessmentDownloadErrorKey(error)
+      if (errorKey === 'harvester.downloadCollectionRunning') {
+        setHasCollectionStarted(true)
+        setHasCollectionSucceeded(false)
+        setCollectionCompletionMessage(null)
+        setCollectionProgress(0)
+        setIsCollectionInProgress(true)
+        setIsCollectionStatusPolling(true)
+      } else if (errorKey === 'harvester.downloadNotFound' || errorKey === 'harvester.downloadEmpty') {
+        setAssessmentTree([])
+      }
+      setAssessmentDownloadError({ key: errorKey ?? 'harvester.downloadError' })
+    } finally {
+      setIsDownloadingAssessment(false)
+    }
+  }
 
   useEffect(() => {
     if (__DEVELOPMENT_MODE__) {
@@ -537,49 +588,16 @@ function App() {
   }
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    const handleSystemThemeChange = (event: MediaQueryListEvent) => {
-      setSystemPrefersDark(event.matches)
-    }
-
-    setSystemPrefersDark(mediaQuery.matches)
-    mediaQuery.addEventListener('change', handleSystemThemeChange)
-
-    return () => mediaQuery.removeEventListener('change', handleSystemThemeChange)
-  }, [])
-
-  useEffect(() => {
-    const isDark = colorScheme === 'dark' || (colorScheme === 'system' && systemPrefersDark)
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light')
-    document.documentElement.classList.toggle('pf-v6-theme-dark', isDark)
-    window.localStorage.setItem('kubeoptix-color-scheme', colorScheme)
-  }, [colorScheme, systemPrefersDark])
-
-  useEffect(() => {
     document.documentElement.lang = locale
   }, [locale])
 
-  const filteredNamespaces = useMemo(() => {
-    const filterText = namespaceFilter.trim().toLowerCase()
-    if (!filterText) {
-      return availableNamespaces
-    }
-    return availableNamespaces.filter((item) => item.toLowerCase().includes(filterText))
-  }, [availableNamespaces, namespaceFilter])
+  // Analyzer's assessment namespaces are the ones with collected data; unknown until that request succeeds.
+  const collectedNamespaces = useMemo(
+    () => (hasLoadedAnalyzerNamespaces ? new Set(availableAnalyzerNamespaces) : null),
+    [hasLoadedAnalyzerNamespaces, availableAnalyzerNamespaces],
+  )
 
   const selectedNamespacesText = useMemo(() => selectedNamespaces.join(' '), [selectedNamespaces])
-  const filteredAnalyzerNamespaces = useMemo(() => {
-    const filterText = analyzerNamespaceFilter.trim().toLowerCase()
-    if (!filterText) {
-      return availableAnalyzerNamespaces
-    }
-    return availableAnalyzerNamespaces.filter((item) => item.toLowerCase().includes(filterText))
-  }, [availableAnalyzerNamespaces, analyzerNamespaceFilter])
-
-  const selectedAnalyzerNamespacesText = useMemo(
-    () => selectedAnalyzerNamespaces.join(' '),
-    [selectedAnalyzerNamespaces],
-  )
 
   async function loadNamespaces() {
     setIsLoadingNamespaces(true)
@@ -590,7 +608,7 @@ function App() {
       const parsedNamespaces = normalizeNamespacesResponse(result.payload)
 
       if (parsedNamespaces.length === 0) {
-        throw new Error(t('harvester.noNamespacesReturned'))
+        throw new LocalizedError('harvester.noNamespacesReturned')
       }
 
       setAvailableNamespaces(parsedNamespaces)
@@ -598,7 +616,7 @@ function App() {
         return previousSelection.filter((item) => parsedNamespaces.includes(item))
       })
     } catch (error) {
-      setLoadNamespacesError(error instanceof Error ? error.message : t('harvester.couldNotLoadNamespaces'))
+      setLoadNamespacesError(toUiMessage(error, 'harvester.couldNotLoadNamespaces'))
       setAvailableNamespaces([])
       setSelectedNamespaces([])
     } finally {
@@ -610,30 +628,63 @@ function App() {
     void loadNamespaces()
   }, [])
 
+  const handleSettingsChange = useCallback((settings: SystemSettings | null) => {
+    setSystemSettingsState({ status: 'ready', settings })
+    if (!settings) {
+      return
+    }
+
+    setLanguage(settings.language)
+    const defaultMode: AnalysisMode = settings.defaultExtractionMethod === 'ml' ? 'predictive' : 'generative'
+    setMode(defaultMode)
+    setDefaultAnalysisMode(defaultMode)
+    setIsLlmModelConfigured(typeof settings.llmModel === 'string' && settings.llmModel.trim() !== '')
+  }, [setLanguage])
+
   useEffect(() => {
+    if (systemSettingsState.status !== 'loading') {
+      return
+    }
+
     // The dashboard cannot be used until the system settings record is created at least once.
+    let active = true
     void (async () => {
       try {
         const settings = await fetchSystemSettings()
-        setIsSystemConfigured(settings !== null)
+        if (!active) return
+        handleSettingsChange(settings)
         if (!settings) {
           setActiveMenu('configurations')
-          return
         }
-
-        setLanguage(settings.language)
-        setMode(settings.defaultExtractionMethod === 'ml' ? 'predictive' : 'generative')
-      } catch {
-        setIsSystemConfigured(null)
+      } catch (error) {
+        if (active) {
+          setSystemSettingsState({ status: 'error', error: toUiMessage(error, 'settings.couldNotLoadDetail') })
+        }
       }
     })()
-  }, [setLanguage])
+    return () => { active = false }
+  }, [handleSettingsChange, systemSettingsState.status])
 
-  function handleSettingsChange(settings: SystemSettings | null) {
-    setIsSystemConfigured(settings !== null)
-    if (settings) {
-      setLanguage(settings.language)
-      setMode(settings.defaultExtractionMethod === 'ml' ? 'predictive' : 'generative')
+  async function handleLanguageChange(nextLanguage: Language) {
+    if (nextLanguage === language || systemSettings === undefined || isSavingLanguage || isSavingSettings) {
+      return
+    }
+
+    setLanguageSaveError(null)
+    setLanguage(nextLanguage)
+    if (!systemSettings) {
+      return
+    }
+
+    setIsSavingLanguage(true)
+    try {
+      await updateSystemSettings({ language: nextLanguage })
+      setSystemSettingsState({ status: 'ready', settings: { ...systemSettings, language: nextLanguage } })
+    } catch (error) {
+      setLanguage(language)
+      setLanguageSaveError(toUiMessage(error, 'common.unknownRequestError'))
+    } finally {
+      setIsSavingLanguage(false)
     }
   }
 
@@ -646,11 +697,13 @@ function App() {
       const parsedNamespaces = normalizeNamespacesResponse(result.payload)
 
       setAvailableAnalyzerNamespaces(parsedNamespaces)
+      setHasLoadedAnalyzerNamespaces(true)
       setSelectedAnalyzerNamespaces((previousSelection) => {
         return previousSelection.filter((item) => parsedNamespaces.includes(item))
       })
     } catch (error) {
-      setLoadAnalyzerNamespacesError(error instanceof Error ? error.message : t('analyzer.couldNotLoadNamespaces'))
+      setHasLoadedAnalyzerNamespaces(false)
+      setLoadAnalyzerNamespacesError(toUiMessage(error, 'analyzer.couldNotLoadNamespaces'))
       setAvailableAnalyzerNamespaces([])
       setSelectedAnalyzerNamespaces([])
     } finally {
@@ -667,7 +720,7 @@ function App() {
       const parsedReports = normalizeAnalyzerReports(result.payload)
       setAnalyzerReports(parsedReports)
     } catch (error) {
-      setAnalyzerReportsError(error instanceof Error ? error.message : t('analyzer.couldNotLoadReports'))
+      setAnalyzerReportsError(toUiMessage(error, 'analyzer.couldNotLoadReports'))
       setAnalyzerReports([])
     } finally {
       setIsLoadingAnalyzerReports(false)
@@ -698,6 +751,7 @@ function App() {
   useEffect(() => {
     if (activeMenu === 'harvester') {
       void loadNamespaces()
+      void loadAnalyzerNamespaces()
       return
     }
 
@@ -721,7 +775,7 @@ function App() {
     async function pollCollectionStatus() {
       try {
         const result = await executeRequest('GET', HARVESTER_COLLECT_STATUS_PATH)
-        const progress = normalizeCollectionProgress(result.payload, t('harvester.invalidProgress'))
+        const progress = normalizeCollectionProgress(result.payload)
 
         if (!isActive) {
           return
@@ -736,6 +790,9 @@ function App() {
           setHasCollectionSucceeded(true)
           setCollectResponse((previousState) => ({ ...previousState, pending: false }))
           setCollectionCompletionMessage('harvester.collectionCompletedContinue')
+          setAssessmentDownloadError((previous) =>
+            hasMessageKey(previous, 'harvester.downloadCollectionRunning') ? null : previous,
+          )
           void loadNamespaces()
           void loadAnalyzerNamespaces()
           return
@@ -745,9 +802,7 @@ function App() {
           return
         }
 
-        setCollectionStatusError(
-          error instanceof Error ? error.message : t('harvester.couldNotRetrieveStatus'),
-        )
+        setCollectionStatusError(toUiMessage(error, 'harvester.couldNotRetrieveStatus'))
       }
 
       pollingTimeout = window.setTimeout(pollCollectionStatus, 2000)
@@ -764,7 +819,7 @@ function App() {
   }, [isCollectionStatusPolling])
 
   useEffect(() => {
-    if (!isAssessmentFilesModalOpen) {
+    if (activeMenu !== 'harvester' && !isAssessmentFilesModalOpen) {
       return
     }
 
@@ -778,10 +833,7 @@ function App() {
 
       try {
         const result = await executeRequest('GET', HARVESTER_ASSESSMENT_PATH)
-        const tree = [normalizeAssessmentTree(result.payload, '', {
-          invalidTree: t('harvester.invalidFileTree'),
-          invalidNode: t('harvester.invalidFileTreeNode'),
-        })]
+        const tree = [normalizeAssessmentTree(result.payload)]
 
         if (isActive) {
           setAssessmentTree(tree)
@@ -791,8 +843,11 @@ function App() {
         console.error('Error loading assessment tree:', error)
 
         if (isActive) {
+          setAssessmentTree([])
           setAssessmentTreeError(
-            error instanceof Error ? error.message : t('harvester.couldNotLoadAssessmentFiles'),
+            error instanceof ApiRequestError && error.statusCode === 404
+              ? null
+              : toUiMessage(error, 'harvester.couldNotLoadAssessmentFiles'),
           )
         }
       } finally {
@@ -811,7 +866,7 @@ function App() {
         window.clearTimeout(pollingTimeout)
       }
     }
-  }, [isAssessmentFilesModalOpen])
+  }, [activeMenu, isAssessmentFilesModalOpen])
 
   useEffect(() => {
     if (!isPredictiveStatusPolling || !predictiveExecutionId) {
@@ -828,7 +883,7 @@ function App() {
           'GET',
           `${CORE_AI_REPORTS_PATH}/${encodeURIComponent(executionId)}/status`,
         )
-        const progress = normalizeProgressResponse(result.payload, t('harvester.invalidProgress'))
+        const progress = normalizeProgressResponse(result.payload)
 
         if (!isActive) {
           return
@@ -853,9 +908,7 @@ function App() {
           return
         }
 
-        setPredictiveStatusError(
-          error instanceof Error ? error.message : t('analyzer.couldNotRetrievePredictiveStatus'),
-        )
+        setPredictiveStatusError(toUiMessage(error, 'analyzer.couldNotRetrievePredictiveStatus'))
       }
 
       pollingTimeout = window.setTimeout(pollPredictiveStatus, 750)
@@ -882,7 +935,7 @@ function App() {
     async function pollAnalyzerStatus() {
       try {
         const result = await executeRequest('GET', ANALYZER_STATUS_PATH)
-        const progress = normalizeProgressResponse(result.payload, t('harvester.invalidProgress'))
+        const progress = normalizeProgressResponse(result.payload)
 
         if (!isActive) {
           return
@@ -906,9 +959,7 @@ function App() {
           return
         }
 
-        setAnalyzerStatusError(
-          error instanceof Error ? error.message : t('analyzer.couldNotRetrieveStatus'),
-        )
+        setAnalyzerStatusError(toUiMessage(error, 'analyzer.couldNotRetrieveStatus'))
       }
 
       pollingTimeout = window.setTimeout(pollAnalyzerStatus, 750)
@@ -934,63 +985,15 @@ function App() {
     ? t('analyzer.analyzing')
     : analysisCompleted
       ? t('common.completed')
-      : collectionCompleted
+      : collectionCompleted || availableAnalyzerNamespaces.length > 0
         ? t('workflow.analyzeHint')
-        : t('harvester.collectionCompletedContinue')
+        : t('analyzer.runCollectionFirst')
 
   const reportsStepHint = isAnalyzerInProgress
     ? t('analyzer.analyzing')
     : analysisCompleted
       ? (analyzerReports.length > 0 ? t('workflow.reportsAvailable', { count: analyzerReports.length }) : t('workflow.viewGeneratedReports'))
       : t('workflow.viewGeneratedReports')
-
-  function toggleNamespace(namespace: string, checked: boolean) {
-    setSelectedNamespaces((previousSelection) => {
-      if (checked) {
-        if (previousSelection.includes(namespace)) {
-          return previousSelection
-        }
-        return [...previousSelection, namespace]
-      }
-
-      return previousSelection.filter((item) => item !== namespace)
-    })
-  }
-
-  function selectFilteredNamespaces() {
-    setSelectedNamespaces((previousSelection) => {
-      const merged = new Set([...previousSelection, ...filteredNamespaces])
-      return Array.from(merged)
-    })
-  }
-
-  function clearAllNamespaces() {
-    setSelectedNamespaces([])
-  }
-
-  function toggleAnalyzerNamespace(namespace: string, checked: boolean) {
-    setSelectedAnalyzerNamespaces((previousSelection) => {
-      if (checked) {
-        if (previousSelection.includes(namespace)) {
-          return previousSelection
-        }
-        return [...previousSelection, namespace]
-      }
-
-      return previousSelection.filter((item) => item !== namespace)
-    })
-  }
-
-  function selectFilteredAnalyzerNamespaces() {
-    setSelectedAnalyzerNamespaces((previousSelection) => {
-      const merged = new Set([...previousSelection, ...filteredAnalyzerNamespaces])
-      return Array.from(merged)
-    })
-  }
-
-  function clearAllAnalyzerNamespaces() {
-    setSelectedAnalyzerNamespaces([])
-  }
 
   async function handleCollect(event: FormEvent) {
     event.preventDefault()
@@ -1024,7 +1027,7 @@ function App() {
           pending: true,
           statusCode: error.statusCode,
           payload: error.payload,
-          error: t('harvester.collectionAlreadyRunning'),
+          error: { key: 'harvester.collectionAlreadyRunning' },
         })
         setIsCollectionStatusPolling(true)
         return
@@ -1037,7 +1040,7 @@ function App() {
         pending: false,
         statusCode: null,
         payload: null,
-        error: error instanceof Error ? error.message : t('common.unknownRequestError'),
+        error: toUiMessage(error, 'common.unknownRequestError'),
       })
     }
   }
@@ -1058,12 +1061,15 @@ function App() {
         payload: result.payload,
         error: null,
       })
+      setAssessmentTree([])
+      setAssessmentDownloadError(null)
+      void loadAnalyzerNamespaces()
     } catch (error) {
       setCleanupAssessmentResponse({
         pending: false,
         statusCode: null,
         payload: null,
-        error: error instanceof Error ? error.message : t('common.unknownRequestError'),
+        error: toUiMessage(error, 'common.unknownRequestError'),
       })
     }
   }
@@ -1101,7 +1107,7 @@ function App() {
 
       if (mode === 'predictive') {
         if (!result.executionId) {
-          throw new Error(t('analyzer.missingExecutionId'))
+          throw new LocalizedError('analyzer.missingExecutionId')
         }
 
         setPredictiveExecutionId(result.executionId)
@@ -1154,168 +1160,114 @@ function App() {
         pending: false,
         statusCode: null,
         payload: null,
-        error: error instanceof Error ? error.message : t('common.unknownRequestError'),
+        error: toUiMessage(error, 'common.unknownRequestError'),
       })
     }
   }
 
-  const sidebar = (
-    <PageSidebar className="pf-v5-c-page__sidebar">
-      <Nav aria-label={t('nav.serviceSections')}>
-        <NavList>
-          <NavItem
-            itemId="harvester"
-            isActive={activeMenu === 'harvester'}
-            disabled={isCollectionInProgress || isSystemConfigured === false}
-            onClick={() => setActiveMenu('harvester')}
-          >
-            {t('nav.harvester')}
-          </NavItem>
-          <NavItem
-            itemId="analyzer"
-            isActive={activeMenu === 'analyzer'}
-            disabled={isCollectionInProgress || isSystemConfigured === false}
-            onClick={() => setActiveMenu('analyzer')}
-          >
-            {t('nav.analyzer')}
-          </NavItem>
-          <NavItem
-            itemId="reports"
-            isActive={activeMenu === 'reports'}
-            disabled={isCollectionInProgress || isAnalyzerInProgress || isSystemConfigured === false}
-            onClick={openAnalyzerReports}
-          >
-            {t('nav.reports')}
-          </NavItem>
-          <NavItem
-            itemId="configurations"
-            isActive={activeMenu === 'configurations'}
-            onClick={() => setActiveMenu('configurations')}
-          >
-            {t('nav.configurations')}
-          </NavItem>
-        </NavList>
-      </Nav>
-    </PageSidebar>
-  )
+  const hasCollectionData = collectionCompleted || availableAnalyzerNamespaces.length > 0
+  const hasAnalysisData = analysisCompleted || analyzerReports.length > 0
+  const workflowSteps: WorkflowStep[] = [
+    {
+      id: 'harvester',
+      title: t('workflow.collectData'),
+      description: collectionStepHint,
+      isCurrent: activeMenu === 'harvester',
+      isComplete: hasCollectionData,
+      isInProgress: isCollectionInProgress,
+      isBlocked: false,
+      isDisabled: isSystemConfigured === false,
+      onSelect: () => setActiveMenu('harvester'),
+    },
+    {
+      id: 'analyzer',
+      title: t('workflow.analyze'),
+      description: analyzerStepHint,
+      isCurrent: activeMenu === 'analyzer',
+      isComplete: hasAnalysisData,
+      isInProgress: isAnalyzerInProgress,
+      isBlocked: !hasCollectionData,
+      isDisabled: isSystemConfigured === false || isCollectionInProgress || (!collectionCompleted && availableAnalyzerNamespaces.length === 0),
+      onSelect: () => setActiveMenu('analyzer'),
+    },
+    {
+      id: 'reports',
+      title: t('workflow.reviewReports'),
+      description: reportsStepHint,
+      isCurrent: activeMenu === 'reports',
+      isComplete: false,
+      isInProgress: false,
+      isBlocked: !hasAnalysisData,
+      isDisabled: isSystemConfigured === false || isCollectionInProgress || isAnalyzerInProgress || (!analysisCompleted && analyzerReports.length === 0),
+      onSelect: openAnalyzerReports,
+    },
+  ]
+
+  function handleMenuSelect(menu: MenuKey) {
+    if (menu === 'reports') {
+      openAnalyzerReports()
+      return
+    }
+    if (menu === 'configurations' && menu !== activeMenu && !isSavingLanguage && !isSavingSettings) {
+      setSystemSettingsState({ status: 'loading' })
+    }
+    setActiveMenu(menu)
+  }
 
   return (
     <Page
       className="dashboard-page"
       masthead={
-        <Masthead className="pf-v5-c-masthead">
-          <MastheadBrand>
-            <Flex alignItems={{ default: 'alignItemsCenter' }}>
-              <FlexItem>
-                <div className="app-logo-shell">
-                  <img className="app-logo" src={mastheadLogo} alt={t('app.logoAlt')} />
-                </div>
-              </FlexItem>
-              <FlexItem>
-                <Title headingLevel="h1" size="2xl">
-                  ShiftWise AI
-                </Title>
-              </FlexItem>
-            </Flex>
-          </MastheadBrand>
-          <MastheadContent className="masthead-content">
-            <span className="app-description">
-              {t('app.description')}
-            </span>
-            <div className="masthead-tools">
-              {authSession?.authenticated ? (
-                <Dropdown
-                  isOpen={isUserMenuOpen}
-                  onOpenChange={(open) => setIsUserMenuOpen(open)}
-                  popperProps={{ position: 'right' }}
-                  toggle={(toggleRef) => (
-                    <MenuToggle
-                      ref={toggleRef}
-                      variant="plain"
-                      icon={<UserIcon />}
-                      isExpanded={isUserMenuOpen}
-                      isDisabled={isCollectionInProgress}
-                      aria-label={t('auth.userMenu')}
-                      onClick={() => setIsUserMenuOpen((previousValue) => !previousValue)}
-                    />
-                  )}
-                >
-                  <DropdownList>
-                    <DropdownGroup>
-                      <DropdownItem isDisabled>
-                        <div className="user-menu-identity">
-                          <span className="user-menu-avatar">
-                            <UserIcon />
-                          </span>
-                          <div className="user-menu-text">
-                            <span className="user-menu-name">
-                              {authSession.displayName || authSession.username || 'User'}
-                            </span>
-                            {authSession.username ? (
-                              <small className="user-menu-username">{authSession.username}</small>
-                            ) : null}
-                          </div>
-                        </div>
-                      </DropdownItem>
-                    </DropdownGroup>
-                    <DropdownGroup label={t('theme.title')}>
-                      <DropdownItem
-                        icon={<SunIcon />}
-                        isDisabled={isCollectionInProgress}
-                        isSelected={colorScheme === 'system'}
-                        onClick={() => {
-                          setColorScheme('system')
-                          setIsUserMenuOpen(false)
-                        }}
-                      >
-                        {t('theme.system')}
-                      </DropdownItem>
-                      <DropdownItem
-                        icon={<SunIcon />}
-                        isDisabled={isCollectionInProgress}
-                        isSelected={colorScheme === 'light'}
-                        onClick={() => {
-                          setColorScheme('light')
-                          setIsUserMenuOpen(false)
-                        }}
-                      >
-                        {t('theme.light')}
-                      </DropdownItem>
-                      <DropdownItem
-                        icon={<MoonIcon />}
-                        isDisabled={isCollectionInProgress}
-                        isSelected={colorScheme === 'dark'}
-                        onClick={() => {
-                          setColorScheme('dark')
-                          setIsUserMenuOpen(false)
-                        }}
-                      >
-                        {t('theme.dark')}
-                      </DropdownItem>
-                    </DropdownGroup>
-                    <Divider component="li" />
-                    <DropdownItem
-                      icon={<SignOutAltIcon />}
-                      onClick={() => {
-                        setIsUserMenuOpen(false)
-                        void handleLogout()
-                      }}
-                    >
-                      {t('auth.logout')}
-                    </DropdownItem>
-                  </DropdownList>
-                </Dropdown>
-              ) : null}
-            </div>
-          </MastheadContent>
-        </Masthead>
+        <AppMasthead
+          logoSrc={mastheadLogo}
+          authSession={authSession}
+          isUserMenuDisabled={isCollectionInProgress}
+          isLanguageSelectorDisabled={systemSettings === undefined || isSavingLanguage || isSavingSettings}
+          onLanguageChange={(nextLanguage) => void handleLanguageChange(nextLanguage)}
+          colorScheme={colorScheme}
+          onColorSchemeChange={setColorScheme}
+          onLogout={() => void handleLogout()}
+        />
       }
-      sidebar={sidebar}
+      sidebar={(
+        <AppSidebar
+          activeMenu={activeMenu}
+          onSelect={handleMenuSelect}
+          disabledItems={{
+            harvester: isCollectionInProgress || isSystemConfigured === false,
+            analyzer: isCollectionInProgress || isSystemConfigured === false,
+            reports: isCollectionInProgress || isAnalyzerInProgress || isSystemConfigured === false,
+          }}
+        />
+      )}
       isManagedSidebar
     >
       {authError ? (
         <PageSection>
           <Alert isInline variant="warning" title={t('auth.sessionExpired')} />
+        </PageSection>
+      ) : null}
+      {systemSettingsState.status === 'error' ? (
+        <PageSection>
+          <Alert
+            isInline
+            variant="danger"
+            title={t('settings.couldNotLoad')}
+            actionLinks={(
+              <Button variant="link" isInline onClick={() => setSystemSettingsState({ status: 'loading' })}>
+                {t('common.refresh')}
+              </Button>
+            )}
+          >
+            {formatUiMessage(systemSettingsState.error, t)}
+          </Alert>
+        </PageSection>
+      ) : null}
+      {languageSaveError ? (
+        <PageSection>
+          <Alert isInline variant="danger" title={t('language.couldNotSave')}>
+            {formatUiMessage(languageSaveError, t)}
+          </Alert>
         </PageSection>
       ) : null}
       <Modal
@@ -1347,154 +1299,79 @@ function App() {
           </Alert>
         </PageSection>
       ) : null}
-      <PageSection className="workflow-section">
-        <nav className="workflow-stepper" aria-label={t('workflow.progress')}>
-          <button
-            type="button"
-            className={`workflow-step${activeMenu === 'harvester' ? ' is-active' : ''}${collectionCompleted ? ' is-complete' : ''}`}
-            onClick={() => setActiveMenu('harvester')}
-            disabled={isSystemConfigured === false}
-          >
-            <span className="workflow-step-number">1</span>
-            <span>
-              <strong>{t('workflow.collectData')}</strong>
-              <small>{collectionStepHint}</small>
-            </span>
-          </button>
-          <span className="workflow-connector" aria-hidden="true" />
-          <button
-            type="button"
-            className={`workflow-step${activeMenu === 'analyzer' ? ' is-active' : ''}${analysisCompleted ? ' is-complete' : ''}`}
-            onClick={() => setActiveMenu('analyzer')}
-            disabled={isSystemConfigured === false || isCollectionInProgress || (!collectionCompleted && availableAnalyzerNamespaces.length === 0)}
-          >
-            <span className="workflow-step-number">2</span>
-            <span>
-              <strong>{t('workflow.analyze')}</strong>
-              <small>{analyzerStepHint}</small>
-            </span>
-          </button>
-          <span className="workflow-connector" aria-hidden="true" />
-          <button
-            type="button"
-            className={`workflow-step${activeMenu === 'reports' ? ' is-active' : ''}`}
-            onClick={openAnalyzerReports}
-            disabled={isSystemConfigured === false || isCollectionInProgress || isAnalyzerInProgress || (!analysisCompleted && analyzerReports.length === 0)}
-          >
-            <span className="workflow-step-number">3</span>
-            <span>
-              <strong>{t('workflow.reviewReports')}</strong>
-              <small>{reportsStepHint}</small>
-            </span>
-          </button>
-        </nav>
-      </PageSection>
+      {activeMenu !== 'configurations' ? (
+        <PageSection className="workflow-section">
+          <WorkflowStepper steps={workflowSteps} />
+        </PageSection>
+      ) : null}
       {activeMenu === 'harvester' ? (
         <>
           <PageSection>
-            <Card className="pf-v5-c-card">
-              <CardHeader>
-                <div className="collection-card-heading">
-                  <Title headingLevel="h2" size="xl">{t('harvester.title')}</Title>
-                  <Flex justifyContent={{ default: 'justifyContentSpaceBetween' }} alignItems={{ default: 'alignItemsCenter' }} className="collection-card-header">
-                    <FlexItem>
-                      <Title headingLevel="h3">
-                        <PlayIcon /> {t('harvester.startCollection')}
-                      </Title>
-                    </FlexItem>
-                    <FlexItem>
-                      <Button
-                        variant="secondary"
-                        icon={<FolderOpenIcon />}
-                        onClick={() => setIsAssessmentFilesModalOpen(true)}
-                      >
-                        {t('harvester.viewFiles')}
-                      </Button>
-                    </FlexItem>
-                  </Flex>
-                </div>
+            <Card className="harvester-card" aria-labelledby="harvester-card-title">
+              <CardHeader
+                actions={{
+                  hasNoOffset: false,
+                  actions: (
+                    <Button
+                      variant="secondary"
+                      icon={<FolderOpenIcon />}
+                      onClick={() => {
+                        setAssessmentDownloadError(null)
+                        setIsAssessmentFilesModalOpen(true)
+                      }}
+                    >
+                      {t('harvester.viewFiles')}
+                    </Button>
+                  ),
+                }}
+              >
+                <CardTitle>
+                  <Title headingLevel="h2" size="xl" id="harvester-card-title">{t('harvester.title')}</Title>
+                </CardTitle>
+                <Content component="p" className="card-subtitle">{t('harvester.subtitle')}</Content>
               </CardHeader>
               <CardBody>
-                <Form onSubmit={handleCollect}>
-                  <FormGroup label={t('harvester.namespaces')} fieldId="namespaces-selector">
-                    <Flex gap={{ default: 'gapSm' }}>
-                      <FlexItem>
-                        <TextInput
-                          value={namespaceFilter}
-                          id="namespace-filter"
-                          onChange={(_event, value) => setNamespaceFilter(value)}
-                          aria-label={t('harvester.filterNamespaces')}
-                          placeholder={t('harvester.filterNamespaces')}
-                          isDisabled={isCollectionInProgress}
-                        />
-                      </FlexItem>
-                      <FlexItem>
-                        <Button type="button" variant="secondary" onClick={selectFilteredNamespaces} isDisabled={isCollectionInProgress || filteredNamespaces.length === 0}>
-                          {t('harvester.selectFiltered')}
-                        </Button>
-                      </FlexItem>
-                      <FlexItem>
-                        <Button type="button" variant="secondary" onClick={clearAllNamespaces} isDisabled={isCollectionInProgress || selectedNamespaces.length === 0}>
-                          {t('harvester.clearAll')}
-                        </Button>
-                      </FlexItem>
-                      <FlexItem>
-                        <Button type="button" variant="link" onClick={loadNamespaces} isDisabled={isCollectionInProgress || isLoadingNamespaces}>
-                          {isLoadingNamespaces ? t('common.refreshing') : t('common.refresh')}
-                        </Button>
-                      </FlexItem>
-                    </Flex>
-                    {loadNamespacesError ? (
-                      <Alert isInline variant="danger" title={loadNamespacesError} />
-                    ) : null}
-                    <div className="namespace-selector-list" id="namespaces-selector">
-                      {isLoadingNamespaces ? (
-                        <SkeletonList label={t('common.loading')} rows={4} />
-                      ) : null}
-                      {!isLoadingNamespaces && filteredNamespaces.length === 0 ? (
-                        <EmptyListState title={t('harvester.noNamespaces')} />
-                      ) : null}
-                      {!isLoadingNamespaces
-                        ? filteredNamespaces.map((namespace) => (
-                          <Checkbox
-                            key={namespace}
-                            id={`namespace-${namespace}`}
-                            label={namespace}
-                            isChecked={selectedNamespaces.includes(namespace)}
-                            isDisabled={isCollectionInProgress}
-                            onChange={(_event, checked) => toggleNamespace(namespace, checked)}
-                          />
-                        ))
-                        : null}
-                    </div>
-                    <small>
-                      {t('common.selected')}: {selectedNamespaces.length}
-                      {selectedNamespaces.length > 0 ? ` (${selectedNamespacesText})` : ''}
-                    </small>
-                  </FormGroup>
-                  {!isCollectionInProgress && selectedNamespaces.length === 0 ? (
-                    <Alert isInline variant="info" title={t('harvester.noNamespaces')}>
-                      {t('workflow.collectHint')}
+                <Form id="harvester-collect-form" onSubmit={handleCollect}>
+                  <NamespaceSelector
+                    id="harvester-namespaces"
+                    namespaces={availableNamespaces}
+                    selected={selectedNamespaces}
+                    onSelectedChange={setSelectedNamespaces}
+                    onRefresh={() => void loadNamespaces()}
+                    isLoading={isLoadingNamespaces}
+                    isDisabled={isCollectionInProgress}
+                    error={formatUiMessage(loadNamespacesError, t)}
+                    collectedNamespaces={collectedNamespaces}
+                  />
+                  {availableNamespaces.length > 0 && !isLoadingNamespaces && !isCollectionInProgress && selectedNamespaces.length === 0 ? (
+                    <Alert isInline variant="info" title={t('harvester.noActiveCollection')}>
+                      {t('harvester.noActiveCollectionBody')}
                     </Alert>
                   ) : null}
-                  <div className="collect-run-actions">
-                    <Button
-                      type="button"
-                      variant="danger"
-                      icon={<TrashIcon />}
-                      onClick={() => setIsDeleteAssessmentModalOpen(true)}
-                      isDisabled={isCollectionInProgress || cleanupAssessmentResponse.pending}
-                    >
-                      {cleanupAssessmentResponse.pending ? <Spinner size="md" /> : t('harvester.deleteAll')}
-                    </Button>
-                    <Button
-                      type="submit"
-                      className="collect-run-button"
-                      isDisabled={isCollectionInProgress || collectResponse.pending || selectedNamespaces.length === 0}
-                    >
-                      {collectResponse.pending ? <Spinner size="md" /> : t('common.run')}
-                    </Button>
-                  </div>
+                  {hasMessageKey(collectResponse.error, 'harvester.collectionAlreadyRunning') ? (
+                    isCollectionInProgress ? (
+                      <Alert isInline variant="info" title={formatUiMessage(collectResponse.error, t)} />
+                    ) : null
+                  ) : collectResponse.error ? (
+                    <Alert isInline variant="danger" title={t('harvester.collectFailed')}>
+                      {formatUiMessage(collectResponse.error, t)}
+                    </Alert>
+                  ) : null}
+                  {cleanupAssessmentResponse.error ? (
+                    <Alert isInline variant="danger" title={t('harvester.deleteFailed')}>
+                      {formatUiMessage(cleanupAssessmentResponse.error, t)}
+                    </Alert>
+                  ) : null}
+                  {assessmentDownloadError && !isAssessmentFilesModalOpen ? (
+                    <Alert isInline variant="danger" title={t('harvester.downloadError')}>
+                      {formatUiMessage(assessmentDownloadError, t)}
+                    </Alert>
+                  ) : null}
+                  {assessmentTreeError && !isAssessmentFilesModalOpen ? (
+                    <Alert isInline variant="warning" title={t('harvester.couldNotLoadAssessmentFiles')}>
+                      {formatUiMessage(assessmentTreeError, t)}
+                    </Alert>
+                  ) : null}
                   {hasCollectionStarted ? (
                     <div className="collection-progress" aria-live="polite">
                       <Progress
@@ -1512,13 +1389,46 @@ function App() {
                         </p>
                       ) : (
                         <Alert isInline variant="warning" title={t('harvester.statusRetry')}>
-                          {collectionStatusError}
+                          {formatUiMessage(collectionStatusError, t)}
                         </Alert>
                       )}
                     </div>
                   ) : null}
                 </Form>
               </CardBody>
+              <CardFooter>
+                <Flex
+                  justifyContent={{ default: 'justifyContentSpaceBetween' }}
+                  alignItems={{ default: 'alignItemsCenter' }}
+                  gap={{ default: 'gapMd' }}
+                >
+                  <FlexItem>
+                    <Button
+                      type="submit"
+                      form="harvester-collect-form"
+                      variant="primary"
+                      icon={<PlayIcon />}
+                      isLoading={collectResponse.pending}
+                      isDisabled={isCollectionInProgress || collectResponse.pending || selectedNamespaces.length === 0}
+                    >
+                      {t('harvester.runCollection')}
+                    </Button>
+                  </FlexItem>
+                  <FlexItem>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      isDanger
+                      icon={<TrashIcon />}
+                      onClick={() => setIsDeleteAssessmentModalOpen(true)}
+                      isLoading={cleanupAssessmentResponse.pending}
+                      isDisabled={isCollectionInProgress || cleanupAssessmentResponse.pending || isDownloadingAssessment}
+                    >
+                      {t('harvester.deleteAllData')}
+                    </Button>
+                  </FlexItem>
+                </Flex>
+              </CardFooter>
             </Card>
           </PageSection>
 
@@ -1527,16 +1437,18 @@ function App() {
             variant={ModalVariant.small}
             isOpen={isDeleteAssessmentModalOpen}
             onClose={() => setIsDeleteAssessmentModalOpen(false)}
+            aria-labelledby="delete-assessments-modal-title"
+            aria-describedby="delete-assessments-modal-description"
           >
-            <ModalHeader title={t('common.confirmActionTitle')} labelId="delete-assessments-modal-title" />
+            <ModalHeader title={t('harvester.deleteAllData')} titleIconVariant="warning" labelId="delete-assessments-modal-title" />
             <ModalBody id="delete-assessments-modal-description">
               <Alert isInline variant="warning" title={t('common.confirmActionTitle')}>
                 {t('harvester.deleteModalBody')}
               </Alert>
             </ModalBody>
             <ModalFooter>
-              <Button variant="danger" onClick={handleCleanupAssessment} isLoading={cleanupAssessmentResponse.pending}>
-                {t('common.yesRun')}
+              <Button variant="danger" icon={<TrashIcon />} onClick={handleCleanupAssessment} isLoading={cleanupAssessmentResponse.pending}>
+                {t('common.yesDelete')}
               </Button>
               <Button variant="link" onClick={() => setIsDeleteAssessmentModalOpen(false)}>
                 {t('common.cancel')}
@@ -1557,7 +1469,12 @@ function App() {
                 <SkeletonList label={t('harvester.loadingAssessmentFiles')} rows={5} />
               ) : null}
               {assessmentTreeError ? (
-                <p className="modal-feedback-message is-warning">{t('harvester.couldNotUpdateFileList', { error: assessmentTreeError })}</p>
+                <p className="modal-feedback-message is-warning">{t('harvester.couldNotUpdateFileList', { error: formatUiMessage(assessmentTreeError, t) })}</p>
+              ) : null}
+              {assessmentDownloadError ? (
+                <Alert isInline variant="danger" title={t('harvester.downloadError')}>
+                  {formatUiMessage(assessmentDownloadError, t)}
+                </Alert>
               ) : null}
               {assessmentTree.length > 0 ? (
                 <div className="assessment-tree-container">
@@ -1573,206 +1490,206 @@ function App() {
                 <EmptyListState title={t('harvester.noAssessmentFiles')} icon={<FolderOpenIcon />} />
               ) : null}
             </ModalBody>
+            <ModalFooter className="assessment-files-modal-footer">
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<DownloadIcon />}
+                onClick={handleDownloadAssessment}
+                isLoading={isDownloadingAssessment}
+                isDisabled={isAssessmentDownloadDisabled}
+                aria-busy={isDownloadingAssessment}
+                className="transition-all duration-200"
+              >
+                {t('harvester.downloadDump')}
+              </Button>
+            </ModalFooter>
           </Modal>
 
         </>
       ) : activeMenu === 'configurations' ? (
-        <ConfigurationsPage onSettingsChange={handleSettingsChange} />
-      ) : activeMenu === 'analyzer' ? (
-        <>
+        systemSettingsState.status === 'loading' ? (
           <PageSection>
-            <Card className="pf-v5-c-card">
-              <CardHeader>
-                <div className="collection-card-heading">
-                  <Title headingLevel="h2" size="xl">{t('analyzer.title')}</Title>
-                  <Flex justifyContent={{ default: 'justifyContentSpaceBetween' }} alignItems={{ default: 'alignItemsCenter' }} className="collection-card-header">
-                    <FlexItem>
-                      <Title headingLevel="h3">
-                        <ChartLineIcon /> {t('analyzer.runAnalyzer')}
-                      </Title>
-                    </FlexItem>
-                    <FlexItem>
-                      <Button
-                        variant="secondary"
-                        icon={<FolderOpenIcon />}
-                        onClick={openAnalyzerReports}
-                        isDisabled={isAnalyzerInProgress}
-                      >
-                        {t('analyzer.viewReports')}
-                      </Button>
-                    </FlexItem>
-                  </Flex>
-                </div>
-              </CardHeader>
-              <CardBody>
-                {!isLoadingAnalyzerNamespaces && !loadAnalyzerNamespacesError && availableAnalyzerNamespaces.length === 0 ? (
-                  <Alert
-                    isInline
-                    variant="info"
-                    title={t('analyzer.noAssessmentData')}
-                    actionLinks={[
-                      <Button key="go-to-harvester" variant="link" onClick={() => setActiveMenu('harvester')}>
-                        {t('analyzer.goToHarvester')}
-                      </Button>,
-                    ]}
+            <Spinner size="lg" aria-label={t('settings.loading')} />
+          </PageSection>
+        ) : systemSettings !== undefined ? (
+          <ConfigurationsPage
+            settings={systemSettings}
+            isSaving={isSavingSettings}
+            isSavingLanguage={isSavingLanguage}
+            onSavingChange={setIsSavingSettings}
+            onSettingsChange={handleSettingsChange}
+          />
+        ) : null
+      ) : activeMenu === 'analyzer' ? (
+        <PageSection>
+          <Card className="analyzer-card" aria-labelledby="analyzer-card-title">
+            <CardHeader
+              actions={{
+                hasNoOffset: true,
+                actions: (
+                  <Button
+                    variant="secondary"
+                    icon={<FolderOpenIcon />}
+                    onClick={openAnalyzerReports}
+                    isDisabled={isAnalyzerInProgress}
                   >
-                    {t('analyzer.runCollectionFirst')}
-                  </Alert>
-                ) : null}
-                <Form onSubmit={handleRunAnalyzerSubmit}>
-                  <FormGroup label={t('analyzer.namespaces')} fieldId="analyzer-namespaces-selector">
-                    <Flex gap={{ default: 'gapSm' }}>
-                      <FlexItem>
-                        <TextInput
-                          value={analyzerNamespaceFilter}
-                          id="analyzer-namespace-filter"
-                          onChange={(_event, value) => setAnalyzerNamespaceFilter(value)}
-                          aria-label={t('analyzer.filterNamespaces')}
-                          placeholder={t('analyzer.filterNamespaces')}
-                          isDisabled={isAnalyzerInProgress}
-                        />
-                      </FlexItem>
-                      <FlexItem>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={selectFilteredAnalyzerNamespaces}
-                          isDisabled={isAnalyzerInProgress || filteredAnalyzerNamespaces.length === 0}
-                        >
-                          {t('analyzer.selectFiltered')}
-                        </Button>
-                      </FlexItem>
-                      <FlexItem>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={clearAllAnalyzerNamespaces}
-                          isDisabled={isAnalyzerInProgress || selectedAnalyzerNamespaces.length === 0}
-                        >
-                          {t('analyzer.clearAll')}
-                        </Button>
-                      </FlexItem>
-                      <FlexItem>
-                        <Button
-                          type="button"
-                          variant="link"
-                          onClick={loadAnalyzerNamespaces}
-                          isDisabled={isAnalyzerInProgress || isLoadingAnalyzerNamespaces}
-                        >
-                          {isLoadingAnalyzerNamespaces ? t('common.refreshing') : t('common.refresh')}
-                        </Button>
-                      </FlexItem>
-                    </Flex>
-                    {loadAnalyzerNamespacesError ? (
-                      <Alert isInline variant="danger" title={loadAnalyzerNamespacesError} />
-                    ) : null}
-                    <div className="namespace-selector-list" id="analyzer-namespaces-selector">
-                      {isLoadingAnalyzerNamespaces ? (
-                        <SkeletonList label={t('common.loading')} rows={4} />
-                      ) : null}
-                      {!isLoadingAnalyzerNamespaces && filteredAnalyzerNamespaces.length === 0 ? (
-                        <EmptyListState title={t('analyzer.noNamespaces')} />
-                      ) : null}
-                      {!isLoadingAnalyzerNamespaces
-                        ? filteredAnalyzerNamespaces.map((namespace) => (
-                          <Checkbox
-                            key={namespace}
-                            id={`analyzer-namespace-${namespace}`}
-                            label={namespace}
-                            isChecked={selectedAnalyzerNamespaces.includes(namespace)}
-                            isDisabled={isAnalyzerInProgress}
-                            onChange={(_event, checked) => toggleAnalyzerNamespace(namespace, checked)}
-                          />
-                        ))
-                        : null}
-                    </div>
-                    <small id="analyzer-namespaces">
-                      {t('common.selected')}: {selectedAnalyzerNamespaces.length}
-                      {selectedAnalyzerNamespaces.length > 0 ? ` (${selectedAnalyzerNamespacesText})` : ''}
-                    </small>
-                  </FormGroup>
-                  {!isAnalyzerInProgress && selectedAnalyzerNamespaces.length === 0 ? (
-                    <Alert isInline variant="info" title={t('analyzer.noNamespaces')}>
-                      {t('analyzer.runCollectionFirst')}
+                    {t('analyzer.viewReports')}
+                  </Button>
+                ),
+              }}
+            >
+              <CardTitle>
+                <Title headingLevel="h2" size="xl" id="analyzer-card-title">{t('analyzer.title')}</Title>
+              </CardTitle>
+              <Content component="p" className="card-subtitle">{t('analyzer.subtitle')}</Content>
+            </CardHeader>
+            <CardBody>
+              <Form id="analyzer-run-form" onSubmit={handleRunAnalyzerSubmit}>
+                <NamespaceSelector
+                  id="analyzer-namespaces"
+                  namespaces={availableAnalyzerNamespaces}
+                  selected={selectedAnalyzerNamespaces}
+                  onSelectedChange={setSelectedAnalyzerNamespaces}
+                  onRefresh={() => void loadAnalyzerNamespaces()}
+                  isLoading={isLoadingAnalyzerNamespaces}
+                  isDisabled={isAnalyzerInProgress}
+                  error={formatUiMessage(loadAnalyzerNamespacesError, t)}
+                  emptyStateTitle={t('analyzer.noAssessmentData')}
+                  emptyStateBody={t('analyzer.runCollectionFirst')}
+                  emptyStateAction={(
+                    <Button variant="link" icon={<ArrowRightIcon />} iconPosition="end" onClick={() => setActiveMenu('harvester')}>
+                      {t('analyzer.goToHarvester')}
+                    </Button>
+                  )}
+                />
+                {availableAnalyzerNamespaces.length > 0
+                  && !isLoadingAnalyzerNamespaces
+                  && !isAnalyzerInProgress
+                  && selectedAnalyzerNamespaces.length === 0 ? (
+                    <Alert isInline variant="info" title={t('analyzer.selectNamespacesTitle')}>
+                      {t('analyzer.selectNamespacesBody')}
                     </Alert>
                   ) : null}
-                  <FormGroup label={t('analyzer.mode')} fieldId="run-mode">
-                    <Flex direction={{ default: 'column' }}>
-                      <FlexItem>
-                        <Radio
-                          id="mode-predictive"
-                          name="mode"
-                          label={t('analyzer.modeMl')}
-                          isChecked={mode === 'predictive'}
-                          onChange={() => setMode('predictive')}
-                        />
-                      </FlexItem>
-                      <FlexItem>
-                        <Radio
-                          id="mode-generative"
-                          name="mode"
-                          label={t('analyzer.modeLlm')}
-                          isChecked={mode === 'generative'}
-                          onChange={() => setMode('generative')}
-                        />
-                      </FlexItem>
-                    </Flex>
-                  </FormGroup>
-                  <div className="collect-run-actions">
-                    <Button
-                      type="submit"
-                      className="collect-run-button"
-                      isDisabled={isAnalyzerInProgress || selectedAnalyzerNamespaces.length === 0}
-                    >
-                      {isAnalyzerInProgress ? <Spinner size="md" /> : t('common.run')}
-                    </Button>
-                  </div>
-                  {hasAnalyzerStarted ? (
-                    <div className="collection-progress" aria-live="polite">
-                      <Progress
-                        value={analyzerProgress}
-                        title={t('analyzer.progress')}
-                        measureLocation="inside"
-                      />
-                      {isAnalyzerInProgress && analyzerCurrentFile ? (
-                        <p className="collection-progress-file">
-                          {t('analyzer.currentFile', { file: analyzerCurrentFile })}
-                        </p>
-                      ) : null}
-                      {analyzerFilesProgress.total > 0 ? (
-                        <p className="collection-progress-status">
-                          {t('analyzer.filesProgress', analyzerFilesProgress)}
-                        </p>
-                      ) : null}
-                      {!predictiveStatusError && !analyzerStatusError ? (
-                        <p className="collection-progress-status">
-                          {isAnalyzerInProgress
-                            ? t('analyzer.analyzing')
-                            : analyzerCompletionMessage
-                              ? t(analyzerCompletionMessage)
-                              : t('analyzer.analysisCompleted')}
-                        </p>
-                      ) : (
-                        <Alert
-                          isInline
-                          variant="warning"
-                          title={predictiveStatusError ? t('analyzer.predictiveStatusRetry') : t('analyzer.statusRetry')}
+                <section className="analysis-method" aria-labelledby="analysis-method-title">
+                  <Title headingLevel="h3" size="md" id="analysis-method-title">{t('analyzer.analysisMethod')}</Title>
+                  <Grid hasGutter md={6} role="radiogroup" aria-labelledby="analysis-method-title">
+                    {analysisMethodOptions.map((option) => (
+                      <GridItem key={option.mode}>
+                        <Card
+                          id={`analysis-mode-${option.mode}`}
+                          className="analysis-method-card"
+                          isSelectable
+                          isCompact
+                          isFullHeight
+                          isSelected={mode === option.mode}
+                          isDisabled={isAnalyzerInProgress}
                         >
-                          {predictiveStatusError ?? analyzerStatusError}
-                        </Alert>
-                      )}
-                    </div>
-                  ) : null}
-                </Form>
-              </CardBody>
-            </Card>
-          </PageSection>
-        </>
+                          <CardHeader
+                            selectableActions={{
+                              selectableActionId: `analysis-mode-${option.mode}-input`,
+                              selectableActionAriaLabelledby: `analysis-mode-${option.mode}-title`,
+                              name: 'analysis-mode',
+                              variant: 'single',
+                              isChecked: mode === option.mode,
+                              onChange: () => setMode(option.mode),
+                            }}
+                          >
+                            <CardTitle id={`analysis-mode-${option.mode}-title`}>
+                              <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
+                                <FlexItem className="analysis-method-icon" aria-hidden="true">{option.icon}</FlexItem>
+                                <FlexItem>{t(option.titleKey)}</FlexItem>
+                                {defaultAnalysisMode === option.mode ? (
+                                  <FlexItem>
+                                    <Label isCompact color="blue">{t('analyzer.defaultBadge')}</Label>
+                                  </FlexItem>
+                                ) : null}
+                              </Flex>
+                            </CardTitle>
+                          </CardHeader>
+                          <CardBody>
+                            <Content component="p" className="analysis-method-description">{t(option.descriptionKey)}</Content>
+                            {option.mode === 'generative' && isLlmModelConfigured === false ? (
+                              <Content component="p" className="analysis-method-warning">
+                                <ExclamationTriangleIcon className="analysis-method-warning-icon" aria-hidden="true" />{' '}
+                                {t('analyzer.llmModelNotConfigured')}{' '}
+                                <Button variant="link" isInline onClick={() => setActiveMenu('configurations')}>
+                                  {t('analyzer.openConfigurations')}
+                                </Button>
+                              </Content>
+                            ) : null}
+                          </CardBody>
+                        </Card>
+                      </GridItem>
+                    ))}
+                  </Grid>
+                </section>
+                {hasAnalyzerStarted ? (
+                  <div className="collection-progress" aria-live="polite">
+                    <Progress
+                      value={analyzerProgress}
+                      title={t('analyzer.progress')}
+                      measureLocation="inside"
+                    />
+                    {isAnalyzerInProgress && analyzerCurrentFile ? (
+                      <p className="collection-progress-file">
+                        {t('analyzer.currentFile', { file: analyzerCurrentFile })}
+                      </p>
+                    ) : null}
+                    {analyzerFilesProgress.total > 0 ? (
+                      <p className="collection-progress-status">
+                        {t('analyzer.filesProgress', analyzerFilesProgress)}
+                      </p>
+                    ) : null}
+                    {!predictiveStatusError && !analyzerStatusError ? (
+                      <p className="collection-progress-status">
+                        {isAnalyzerInProgress
+                          ? t('analyzer.analyzing')
+                          : analyzerCompletionMessage
+                            ? t(analyzerCompletionMessage)
+                            : t('analyzer.analysisCompleted')}
+                      </p>
+                    ) : (
+                      <Alert
+                        isInline
+                        variant="warning"
+                        title={predictiveStatusError ? t('analyzer.predictiveStatusRetry') : t('analyzer.statusRetry')}
+                      >
+                        {formatUiMessage(predictiveStatusError ?? analyzerStatusError, t)}
+                      </Alert>
+                    )}
+                  </div>
+                ) : null}
+                {runResponse.error ? (
+                  <Alert isInline variant="danger" title={t('analyzer.runFailed')}>
+                    {formatUiMessage(runResponse.error, t)}
+                  </Alert>
+                ) : null}
+              </Form>
+            </CardBody>
+            <CardFooter>
+              <ActionList>
+                <ActionListItem>
+                  <Button
+                    type="submit"
+                    form="analyzer-run-form"
+                    variant="primary"
+                    icon={<PlayIcon />}
+                    isLoading={isAnalyzerInProgress}
+                    isDisabled={isAnalyzerInProgress || selectedAnalyzerNamespaces.length === 0}
+                  >
+                    {t('analyzer.runAnalyzer')}
+                  </Button>
+                </ActionListItem>
+              </ActionList>
+            </CardFooter>
+          </Card>
+        </PageSection>
       ) : (
         <DocumentDependenciesPage
           reports={analyzerReports satisfies DocumentReport[]}
           isLoadingReports={isLoadingAnalyzerReports}
-          reportsError={analyzerReportsError}
+          reportsError={formatUiMessage(analyzerReportsError, t)}
           onRefreshReports={loadAnalyzerReports}
           fetchReportContent={fetchReportContent}
           saveReportContent={(fileName, content) => saveReportContent(fileName, content, new AbortController().signal)}

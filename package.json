@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:openshift": "bash scripts/dev-openshift.sh",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

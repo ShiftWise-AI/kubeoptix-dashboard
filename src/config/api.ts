@@ -19,6 +19,7 @@ export const ANALYZER_REPORT_FILES_PATH = `${ANALYZER_API_PATH}/reports/files`
 
 export const CORE_AI_API_PATH = '/api/core-ai'
 export const CORE_AI_REPORTS_PATH = '/api/reports'
+export const CORE_AI_REPORTS_DOWNLOAD_PATH = `${CORE_AI_REPORTS_PATH}/download`
 export const CORE_AI_REQUEST_TIMEOUT_MS = 120_000
 
 export const AUTH_LOGOUT_REQUEST_TIMEOUT_MS = 8_000

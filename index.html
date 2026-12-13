@@ -5,6 +5,17 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ShiftWise AI</title>
+    <script>
+      // Applies the persisted theme before first paint to avoid a light flash in dark mode (see src/theme/colorScheme.ts).
+      (function () {
+        try {
+          var scheme = window.localStorage.getItem('kubeoptix-color-scheme')
+          var isDark = scheme === 'dark' || (scheme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.classList.toggle('pf-v6-theme-dark', isDark)
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

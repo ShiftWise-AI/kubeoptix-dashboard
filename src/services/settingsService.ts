@@ -62,8 +62,13 @@ export async function createSystemSettings(input: SystemSettingsInput): Promise<
 
 // Used when a record already exists: partially updates the system settings record.
 export async function updateSystemSettings(input: Partial<SystemSettingsInput>): Promise<SystemSettings> {
-  const result = await executeRequest('PATCH', SYSTEM_SETTINGS_PATH, input)
-  return result.payload as SystemSettings
+  const { statusCode, payload } = await executeRequest('PATCH', SYSTEM_SETTINGS_PATH, input)
+  if (input.language !== undefined && (
+    typeof payload !== 'object' || payload === null || !('language' in payload) || payload.language !== input.language
+  )) {
+    throw new ApiRequestError('The API did not confirm the requested language.', statusCode, null, 'invalidResponse')
+  }
+  return payload as SystemSettings
 }
 
 export const LOGO_MAX_SIZE_BYTES = 2 * 1024 * 1024
