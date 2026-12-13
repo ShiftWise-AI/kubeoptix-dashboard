@@ -112,6 +112,18 @@ npm run lint      # Run oxlint
 
 During development, the browser uses local frontend routes and Vite proxies upstream services without exposing their URLs to the client.
 
+The reports list ends with a Download all (ZIP) button that calls core-ai's
+`GET /api/reports/download` and saves the ZIP as `reports.zip`. It shows a loading
+indicator while requesting the archive and displays inline notifications when a
+report is still being generated, no reports are available, or the request fails.
+The selected report's filename has icon buttons for preview and individual
+Markdown download, identified by tooltips and accessible labels.
+The edit icon opens a separate Markdown editor with Preview and Close buttons.
+It saves changed file content every five seconds without creating document
+versions. Closing flushes pending changes; save failures keep the editor open
+with an inline error and retry automatically. Document versioning remains a
+separate action, and the existing preview is unchanged.
+
 ### Local dashboard with OpenShift APIs
 
 With Bash, the OpenShift CLI (`oc`), installed npm dependencies, and an active

@@ -199,7 +199,16 @@ export type TranslationDictionary = {
   'reports.deleteReport': string
   'reports.selectReport': string
   'reports.preview': string
+  'reports.edit': string
+  'reports.autosaveSaving': string
+  'reports.autosavePending': string
+  'reports.autosaveSaved': string
+  'reports.autosaveError': string
   'reports.download': string
+  'reports.downloadAll': string
+  'reports.downloadInProgress': string
+  'reports.downloadNoReports': string
+  'reports.downloadError': string
   'reports.couldNotDeleteTitle': string
   'reports.couldNotLoadTitle': string
   'reports.chooseReport': string
