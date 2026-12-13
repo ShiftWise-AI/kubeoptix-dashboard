@@ -112,6 +112,37 @@ npm run lint      # Run oxlint
 
 During development, the browser uses local frontend routes and Vite proxies upstream services without exposing their URLs to the client.
 
+### Local dashboard with OpenShift APIs
+
+With Bash, the OpenShift CLI (`oc`), installed npm dependencies, and an active
+`oc login` session, run:
+
+```bash
+npm run dev:openshift
+# Optional: use a different namespace
+npm run dev:openshift -- my-namespace
+```
+
+This starts the local dashboard at `http://127.0.0.1:5173` with hot reload and
+forwards the cluster APIs to loopback-only ports:
+
+| Service | Local port |
+| --- | --- |
+| `harvester-api` | 18001 |
+| `analyzer-api` | 18002 |
+| `reporter-api` | 18003 |
+| `core-ai-api` | 18004 |
+| `configurations-api` | 18005 |
+
+The default namespace is `shiftwise-ai`. The command overrides the API URLs only
+for its Vite process; it does not modify environment files or cluster resources.
+Press `Ctrl+C` to stop the dashboard and all its port-forwards. A failed
+port-forward stops the session; restart the command after a pod restart.
+
+Requests use the real cluster data: collection, analysis, saving and deletion
+affect the cluster. The local development server bypasses dashboard OAuth;
+keep it bound to loopback.
+
 ## Environment configuration
 
 ### Development variables

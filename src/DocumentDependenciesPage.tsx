@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Flex, FlexItem, Form, FormGroup, Label, Menu, MenuContent, MenuItem, MenuList, Modal, ModalBody, ModalFooter, ModalHeader, ModalVariant, PageSection, TextArea, TextInput, Title, Tooltip } from '@patternfly/react-core'
+import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Flex, FlexItem, Form, FormGroup, Label, Menu, MenuContent, MenuItem, MenuList, Modal, ModalBody, ModalFooter, ModalHeader, ModalVariant, PageSection, Pagination, PaginationVariant, TextArea, TextInput, Title, Tooltip } from '@patternfly/react-core'
 import { CheckCircleIcon, DownloadIcon, EyeIcon, FileAltIcon, FileInvoiceIcon, FilePdfIcon, PencilAltIcon, PlusIcon, TrashIcon, UserIcon, UsersIcon } from '@patternfly/react-icons'
 import MarkdownViewer from './MarkdownViewer'
 import { EmptyListState, SkeletonList } from './components/ListStates'
@@ -16,6 +16,7 @@ import {
   type Person,
 } from './services/documentVersionService'
 import { useI18n } from './i18n'
+import { paginateReports, REPORTS_PER_PAGE } from './reportPagination'
 
 type DialogKind = 'author' | 'customer' | null
 
@@ -128,6 +129,8 @@ function DocumentDependenciesPage({
   // Base report names already saved as documents in the database (looked up before the disk listing).
   const [dbReportBaseNames, setDbReportBaseNames] = useState<string[]>([])
   const [isLoadingDbReportBaseNames, setIsLoadingDbReportBaseNames] = useState(true)
+  const [reportPage, setReportPage] = useState(1)
+  const [reportSearch, setReportSearch] = useState('')
   const reportLoadSequence = useRef(0)
 
   async function loadDbReportBaseNames() {
@@ -155,6 +158,12 @@ function DocumentDependenciesPage({
     return Array.from(reportsByName.values()).sort((left, right) => left.name.localeCompare(right.name))
   }, [dbReportBaseNames, reports])
 
+  const reportPagination = useMemo(
+    () => paginateReports(mergedReports, reportSearch, reportPage),
+    [mergedReports, reportSearch, reportPage],
+  )
+  const { reports: paginatedReports, total: filteredReportCount, pageCount: reportPageCount, currentPage: currentReportPage } = reportPagination
+
   async function loadDependencies() {
     setIsLoading(true)
     try {
@@ -172,6 +181,12 @@ function DocumentDependenciesPage({
   useEffect(() => { void loadDependencies() }, [])
   useEffect(() => { void loadDbReportBaseNames() }, [])
 
+  useEffect(() => {
+    if (reportPage > reportPageCount) {
+      setReportPage(reportPageCount)
+    }
+  }, [reportPage, reportPageCount])
+
   // Keep the selection consistent if the report list changes (e.g. after "Delete all").
   useEffect(() => {
     if (selectedReportName && !mergedReports.some((report) => report.name === selectedReportName)) {
@@ -186,7 +201,7 @@ function DocumentDependenciesPage({
     let cancelled = false
 
     async function loadStatuses() {
-      const statusEntries = await Promise.all(mergedReports.map(async (report) => {
+      const statusEntries = await Promise.all(paginatedReports.map(async (report) => {
         const documentName = report.name.replace(/\.md$/i, '')
         try {
           const existingDocument = await fetchExistingDocument(documentName)
@@ -200,13 +215,19 @@ function DocumentDependenciesPage({
       }))
 
       if (!cancelled) {
-        setDocumentStatusByReport(new Map(statusEntries))
+        setDocumentStatusByReport((previous) => {
+          const next = new Map(previous)
+          for (const [reportName, status] of statusEntries) {
+            next.set(reportName, status)
+          }
+          return next
+        })
       }
     }
 
     void loadStatuses()
     return () => { cancelled = true }
-  }, [mergedReports])
+  }, [paginatedReports])
 
   function openDialog(kind: Exclude<DialogKind, null>) {
     setName(''); setPosition(''); setEmail(''); setDialogKind(kind)
@@ -619,17 +640,64 @@ function DocumentDependenciesPage({
         {documentMessage ? <Alert isInline variant="info" title={documentMessage} /> : null}
         <div className="reports-workspace">
           <div className="reports-list-panel">
+            <TextInput
+              type="search"
+              className="reports-search"
+              aria-label={t('reports.search')}
+              placeholder={t('reports.search')}
+              value={reportSearch}
+              onChange={(_event, value) => {
+                setReportSearch(value)
+                setReportPage(1)
+              }}
+            />
             {isReportListLoading ? (
               <SkeletonList label={t('reports.loadingReports')} rows={5} />
             ) : null}
             {!isReportListLoading && mergedReports.length === 0 ? (
               <EmptyListState title={t('reports.noReports')} icon={<FileAltIcon />} />
             ) : null}
-            {!isReportListLoading && mergedReports.length > 0 ? (
+            {!isReportListLoading && mergedReports.length > 0 && filteredReportCount === 0 ? (
+              <EmptyListState title={t('reports.noSearchResults')} icon={<FileAltIcon />} />
+            ) : null}
+            {!isReportListLoading && filteredReportCount > 0 ? (
+              <div className="reports-pagination-row">
+                <span aria-live="polite">
+                  {t('reports.paginationCount', { count: filteredReportCount })}
+                  {' · '}
+                  {t('reports.paginationSummary', { page: currentReportPage, total: reportPageCount })}
+                </span>
+                <Pagination
+                  className="reports-pagination"
+                  variant={PaginationVariant.top}
+                  isCompact
+                  itemCount={filteredReportCount}
+                  perPage={REPORTS_PER_PAGE}
+                  page={currentReportPage}
+                  perPageOptions={[]}
+                  onSetPage={(_event, page) => setReportPage(page)}
+                  titles={{
+                    items: t('reports.paginationItems'),
+                    itemsPerPage: t('reports.paginationItemsPerPage'),
+                    ofWord: t('reports.paginationOf'),
+                    page: t('reports.paginationPage'),
+                    pages: t('reports.paginationPages'),
+                    paginationAriaLabel: t('reports.paginationLabel'),
+                    perPageSuffix: t('reports.paginationPerPageSuffix'),
+                    currPageAriaLabel: t('reports.paginationCurrentPage'),
+                    toFirstPageAriaLabel: t('reports.paginationFirstPage'),
+                    toPreviousPageAriaLabel: t('reports.paginationPreviousPage'),
+                    toNextPageAriaLabel: t('reports.paginationNextPage'),
+                    toLastPageAriaLabel: t('reports.paginationLastPage'),
+                  }}
+                />
+              </div>
+            ) : null}
+            {!isReportListLoading && filteredReportCount > 0 ? (
               <Menu className="report-files-menu" aria-label={t('reports.reportFiles')}>
                 <MenuContent>
                   <MenuList>
-                    {mergedReports.map((report) => (
+                    {paginatedReports.map((report) => (
                       <MenuItem
                         key={report.name}
                         itemId={report.name}
