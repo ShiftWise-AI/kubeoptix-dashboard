@@ -24,7 +24,7 @@ export function SkeletonList({ label, rows = 3, className = '' }: SkeletonListPr
       {Array.from({ length: rows }, (_, index) => (
         <div
           key={index}
-          className="h-9 animate-pulse rounded border border-border bg-gray-100 motion-reduce:animate-none"
+          className="h-9 animate-pulse rounded border border-border bg-surface-secondary motion-reduce:animate-none"
           aria-hidden="true"
         />
       ))}
@@ -36,11 +36,11 @@ export function SkeletonList({ label, rows = 3, className = '' }: SkeletonListPr
 export function EmptyListState({ title, description, icon, className = '' }: EmptyListStateProps) {
   return (
     <div
-      className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded border border-border bg-white p-5 text-center ${className}`}
+      className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded border border-border bg-surface-secondary p-5 text-center ${className}`}
       role="status"
     >
       {icon ? <span className="text-muted-foreground" aria-hidden="true">{icon}</span> : null}
-      <p className="m-0 text-sm font-medium text-gray-950">{title}</p>
+      <p className="m-0 text-sm font-medium text-foreground">{title}</p>
       {description ? <p className="m-0 max-w-md text-sm text-muted-foreground">{description}</p> : null}
     </div>
   )

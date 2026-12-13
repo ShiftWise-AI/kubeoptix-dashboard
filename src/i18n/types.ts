@@ -17,13 +17,21 @@ export type TranslationDictionary = {
   'common.yesRun': string
   'common.yesDelete': string
   'common.completed': string
-  'common.selected': string
   'common.add': string
   'common.name': string
   'common.position': string
   'common.email': string
   'common.unknownRequestError': string
+  'common.requestFailedStatus': string
+  'common.requestTimedOut': string
+  'common.apiUnreachable': string
+  'common.invalidApiResponse': string
   'common.confirmActionTitle': string
+  'common.notConfigured': string
+  'common.notAvailable': string
+  'common.selectAll': string
+  'common.clearSelection': string
+  'common.selectedCount': string
   'auth.sessionExpired': string
   'auth.userMenu': string
   'auth.logout': string
@@ -33,6 +41,7 @@ export type TranslationDictionary = {
 
   // Navigation / chrome
   'nav.serviceSections': string
+  'nav.toggleSidebar': string
   'nav.harvester': string
   'nav.analyzer': string
   'nav.reports': string
@@ -43,6 +52,11 @@ export type TranslationDictionary = {
   'theme.light': string
   'theme.dark': string
   'theme.system': string
+  'theme.switcherLabel': string
+  'theme.current': string
+  'language.title': string
+  'language.switcherLabel': string
+  'language.current': string
   'workflow.progress': string
   'workflow.collectData': string
   'workflow.collectHint': string
@@ -54,14 +68,7 @@ export type TranslationDictionary = {
 
   // Harvester
   'harvester.title': string
-  'harvester.startCollection': string
   'harvester.viewFiles': string
-  'harvester.namespaces': string
-  'harvester.filterNamespaces': string
-  'harvester.selectFiltered': string
-  'harvester.clearAll': string
-  'harvester.noNamespaces': string
-  'harvester.deleteAll': string
   'harvester.collectionProgress': string
   'harvester.collecting': string
   'harvester.collectionCompleted': string
@@ -88,20 +95,47 @@ export type TranslationDictionary = {
   'harvester.invalidProgress': string
   'harvester.invalidFileTree': string
   'harvester.invalidFileTreeNode': string
+  'harvester.subtitle': string
+  'harvester.runCollection': string
+  'harvester.deleteAllData': string
+  'harvester.collectFailed': string
+  'harvester.deleteFailed': string
+  'harvester.noActiveCollection': string
+  'harvester.noActiveCollectionBody': string
+  'namespaces.filterLabel': string
+  'namespaces.filterPlaceholder': string
+  'namespaces.clearFilter': string
+  'namespaces.selectFiltered': string
+  'namespaces.tableLabel': string
+  'namespaces.columnName': string
+  'namespaces.columnStatus': string
+  'namespaces.selectAllVisible': string
+  'namespaces.selectRow': string
+  'namespaces.emptyTitle': string
+  'namespaces.emptyBody': string
+  'namespaces.noResultsTitle': string
+  'namespaces.noResultsBody': string
+  'namespaces.collected': string
+  'namespaces.notCollected': string
 
   // Analyzer
   'analyzer.title': string
   'analyzer.runAnalyzer': string
   'analyzer.viewReports': string
+  'analyzer.subtitle': string
+  'analyzer.selectNamespacesTitle': string
+  'analyzer.selectNamespacesBody': string
+  'analyzer.analysisMethod': string
+  'analyzer.modeMlDescription': string
+  'analyzer.modeLlmDescription': string
+  'analyzer.defaultBadge': string
+  'analyzer.llmModelNotConfigured': string
+  'analyzer.openConfigurations': string
+  'analyzer.runFailed': string
   'analyzer.noAssessmentData': string
   'analyzer.goToHarvester': string
   'analyzer.runCollectionFirst': string
   'analyzer.namespaces': string
-  'analyzer.filterNamespaces': string
-  'analyzer.selectFiltered': string
-  'analyzer.clearAll': string
-  'analyzer.noNamespaces': string
-  'analyzer.mode': string
   'analyzer.modeMl': string
   'analyzer.modeLlm': string
   'analyzer.progress': string
@@ -169,12 +203,15 @@ export type TranslationDictionary = {
   'settings.languagePt': string
   'settings.languageEs': string
   'settings.languageIt': string
+  'settings.subtitle': string
+  'settings.groupAiEngine': string
+  'settings.groupIdentity': string
+  'settings.groupAudit': string
+  'settings.globalScopeNote': string
+  'settings.logoChoose': string
+  'settings.logoNoFile': string
 
   // Reports / document dependencies
-  'reports.title': string
-  'reports.authors': string
-  'reports.customers': string
-  'reports.add': string
   'reports.noRecords': string
   'reports.removePerson': string
   'reports.couldNotLoadDependencies': string
@@ -220,7 +257,6 @@ export type TranslationDictionary = {
   'reports.paginationPages': string
   'reports.paginationLabel': string
   'reports.paginationCount': string
-  'reports.paginationSummary': string
   'reports.paginationPerPageSuffix': string
   'reports.paginationCurrentPage': string
   'reports.paginationFirstPage': string
@@ -232,10 +268,8 @@ export type TranslationDictionary = {
   'reports.documentTitle': string
   'reports.description': string
   'reports.projectManager': string
-  'reports.costumer': string
-  'reports.author': string
+  'reports.customer': string
   'reports.noAuthors': string
-  'reports.costumersList': string
   'reports.noCustomers': string
   'reports.selectCustomers': string
   'reports.markdownContent': string
@@ -246,6 +280,14 @@ export type TranslationDictionary = {
   'reports.reportPreview': string
   'reports.addAuthor': string
   'reports.addCustomer': string
+  'reports.generatedReports': string
+  'reports.authorsCount': string
+  'reports.customersCount': string
+  'reports.viewMode': string
+  'reports.editMetadata': string
+  'reports.previewReport': string
+  'reports.editContent': string
+  'reports.resetChanges': string
   'reports.draft': string
   'reports.versioned': string
   'reports.deleteModalBefore': string

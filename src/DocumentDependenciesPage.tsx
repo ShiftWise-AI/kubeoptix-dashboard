@@ -1,10 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Button, Card, CardBody, CardHeader, Checkbox, Flex, FlexItem, Form, FormGroup, Label, Menu, MenuContent, MenuItem, MenuList, Modal, ModalBody, ModalFooter, ModalHeader, ModalVariant, PageSection, Pagination, PaginationVariant, TextInput, Title, Tooltip } from '@patternfly/react-core'
-import { CheckCircleIcon, DownloadIcon, EyeIcon, FileAltIcon, FileInvoiceIcon, FilePdfIcon, PencilAltIcon, PlusIcon, TrashIcon, UserIcon, UsersIcon } from '@patternfly/react-icons'
+import {
+  ActionGroup,
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Content,
+  DataList,
+  DataListAction,
+  DataListCell,
+  DataListItem,
+  DataListItemCells,
+  DataListItemRow,
+  EmptyState,
+  EmptyStateBody,
+  Flex,
+  FlexItem,
+  Form,
+  FormGroup,
+  FormHelperText,
+  Grid,
+  GridItem,
+  HelperText,
+  HelperTextItem,
+  Label,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalVariant,
+  PageSection,
+  Pagination,
+  PaginationVariant,
+  SearchInput,
+  TextArea,
+  TextInput,
+  Title,
+  ToggleGroup,
+  ToggleGroupItem,
+  Tooltip,
+  Truncate,
+} from '@patternfly/react-core'
+import { CheckCircleIcon, DownloadIcon, EyeIcon, FileAltIcon, FileInvoiceIcon, FilePdfIcon, PencilAltIcon, PlusIcon, SyncAltIcon, TrashIcon, UserIcon, UsersIcon } from '@patternfly/react-icons'
 import MarkdownViewer from './MarkdownViewer'
 import ReportMarkdownEditor from './ReportMarkdownEditor'
-import { EmptyListState, SkeletonList } from './components/ListStates'
+import { SkeletonList } from './components/ListStates'
 import {
   createPerson,
   deleteDocument,
@@ -17,10 +62,18 @@ import {
   type Person,
 } from './services/documentVersionService'
 import { useI18n } from './i18n'
+import { useDateTimeFormatter } from './i18n/useDateTimeFormatter'
+import { formatUiMessage, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { paginateReports, REPORTS_PER_PAGE } from './reportPagination'
 import { fetchReportsZip, ReportsDownloadError } from './services/coreAiService'
 
 type DialogKind = 'author' | 'customer' | null
+type ReportViewMode = 'edit' | 'preview'
+
+interface DocumentNotice {
+  variant: 'success' | 'warning' | 'danger'
+  message: UiMessage
+}
 
 export interface DocumentReport {
   name: string
@@ -42,7 +95,10 @@ interface DependencyCardModel {
   title: string
   icon: ReactNode
   people: Person[]
+  selectedIds: string[]
   emptyMessage: string
+  addLabel: string
+  onToggle: (id: string, checked: boolean) => void
   selectionHint?: string
 }
 
@@ -92,10 +148,11 @@ function DocumentDependenciesPage({
   deleteReportContent,
 }: DocumentDependenciesPageProps) {
   const { t } = useI18n()
+  const { formatDateTime } = useDateTimeFormatter()
   const [authors, setAuthors] = useState<Person[]>([])
   const [customers, setCustomers] = useState<Person[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<UiMessage | null>(null)
   const [dialogKind, setDialogKind] = useState<DialogKind>(null)
   const [name, setName] = useState('')
   const [position, setPosition] = useState('')
@@ -114,21 +171,22 @@ function DocumentDependenciesPage({
   const [selectedReportName, setSelectedReportName] = useState('')
   const [markdownContent, setMarkdownContent] = useState('')
   const [isLoadingMarkdown, setIsLoadingMarkdown] = useState(false)
-  const [markdownContentError, setMarkdownContentError] = useState<string | null>(null)
+  const [markdownContentError, setMarkdownContentError] = useState<UiMessage | null>(null)
   const [isSavingDocument, setIsSavingDocument] = useState(false)
-  const [documentMessage, setDocumentMessage] = useState<string | null>(null)
+  const [documentNotice, setDocumentNotice] = useState<DocumentNotice | null>(null)
   const [savedDocumentForExport, setSavedDocumentForExport] = useState<SavedDocumentForExport | null>(null)
   const [isExportingPdf, setIsExportingPdf] = useState(false)
-  const [pdfExportError, setPdfExportError] = useState<string | null>(null)
+  const [pdfExportError, setPdfExportError] = useState<UiMessage | null>(null)
   const [baseline, setBaseline] = useState<DocumentBaseline | null>(null)
   const [isCheckingExistingDocument, setIsCheckingExistingDocument] = useState(false)
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const [isEditorOpen, setIsEditorOpen] = useState(false)
+  const [viewMode, setViewMode] = useState<ReportViewMode>('edit')
   // Draft/versioned indicator per report, keyed by report file name.
   const [documentStatusByReport, setDocumentStatusByReport] = useState<Map<string, ReportDocumentStatus>>(new Map())
   const [deleteTargetReport, setDeleteTargetReport] = useState<string | null>(null)
   const [isDeletingReport, setIsDeletingReport] = useState(false)
-  const [deleteReportError, setDeleteReportError] = useState<string | null>(null)
+  const [deleteReportError, setDeleteReportError] = useState<UiMessage | null>(null)
   // Base report names already saved as documents in the database (looked up before the disk listing).
   const [dbReportBaseNames, setDbReportBaseNames] = useState<string[]>([])
   const [isLoadingDbReportBaseNames, setIsLoadingDbReportBaseNames] = useState(true)
@@ -137,7 +195,7 @@ function DocumentDependenciesPage({
   const [isDownloadingReports, setIsDownloadingReports] = useState(false)
   const [reportsDownloadNotice, setReportsDownloadNotice] = useState<{
     variant: 'warning' | 'info' | 'danger'
-    message: string
+    message: UiMessage
   } | null>(null)
   const reportLoadSequence = useRef(0)
 
@@ -162,11 +220,13 @@ function DocumentDependenciesPage({
       const reason = downloadError instanceof ReportsDownloadError ? downloadError.reason : 'other'
       setReportsDownloadNotice({
         variant: reason === 'inProgress' ? 'warning' : reason === 'noReports' ? 'info' : 'danger',
-        message: t(reason === 'inProgress'
-          ? 'reports.downloadInProgress'
-          : reason === 'noReports'
-            ? 'reports.downloadNoReports'
-            : 'reports.downloadError'),
+        message: {
+          key: reason === 'inProgress'
+            ? 'reports.downloadInProgress'
+            : reason === 'noReports'
+              ? 'reports.downloadNoReports'
+              : 'reports.downloadError',
+        },
       })
     } finally {
       setIsDownloadingReports(false)
@@ -212,7 +272,7 @@ function DocumentDependenciesPage({
       setCustomers(dependencies.customers)
       setError(null)
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : t('reports.couldNotLoadDependencies'))
+      setError(toUiMessage(loadError, 'reports.couldNotLoadDependencies'))
     } finally {
       setIsLoading(false)
     }
@@ -297,7 +357,7 @@ function DocumentDependenciesPage({
       setDialogKind(null)
       await loadDependencies()
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : t('reports.couldNotSaveDependency'))
+      setError(toUiMessage(saveError, 'reports.couldNotSaveDependency'))
     } finally { setIsSaving(false) }
   }
 
@@ -308,9 +368,7 @@ function DocumentDependenciesPage({
       await deletePerson(kind, person.id)
       await loadDependencies()
     } catch (deleteError) {
-      setError(deleteError instanceof Error
-        ? deleteError.message
-        : t(kind === 'author' ? 'reports.couldNotRemoveAuthor' : 'reports.couldNotRemoveCustomer'))
+      setError(toUiMessage(deleteError, kind === 'author' ? 'reports.couldNotRemoveAuthor' : 'reports.couldNotRemoveCustomer'))
     } finally {
       setDeletingPersonId(null)
     }
@@ -318,12 +376,12 @@ function DocumentDependenciesPage({
 
   async function submitDocument() {
     if (!title.trim() || !description.trim() || !projectManager.trim() || !costumer.trim() || authorIds.length === 0 || costumersListIds.length === 0 || !selectedReportName || !markdownContent.trim()) {
-      setDocumentMessage(t('reports.completeFields'))
+      setDocumentNotice({ variant: 'warning', message: { key: 'reports.completeFields' } })
       return
     }
 
     setIsSavingDocument(true)
-    setDocumentMessage(null)
+    setDocumentNotice(null)
     setSavedDocumentForExport(null)
     setPdfExportError(null)
     try {
@@ -364,7 +422,7 @@ function DocumentDependenciesPage({
         costumersListIds,
         markdownContent,
       })
-      setDocumentMessage(t('reports.versionSaved', { version: nextVersion.toFixed(1) }))
+      setDocumentNotice({ variant: 'success', message: { key: 'reports.versionSaved', params: { version: nextVersion.toFixed(1) } } })
       // Flip the report's list indicator from "draft" to "versioned" immediately.
       setDocumentStatusByReport((previous) => {
         const next = new Map(previous)
@@ -381,7 +439,7 @@ function DocumentDependenciesPage({
       await loadDbReportBaseNames()
       onRefreshReports()
     } catch (saveError) {
-      setDocumentMessage(saveError instanceof Error ? saveError.message : t('reports.couldNotSaveVersion'))
+      setDocumentNotice({ variant: 'danger', message: toUiMessage(saveError, 'reports.couldNotSaveVersion') })
     } finally {
       setIsSavingDocument(false)
     }
@@ -411,7 +469,7 @@ function DocumentDependenciesPage({
       downloadLink.remove()
       URL.revokeObjectURL(downloadUrl)
     } catch (exportError) {
-      setPdfExportError(exportError instanceof Error ? exportError.message : t('reports.couldNotExportPdf'))
+      setPdfExportError(toUiMessage(exportError, 'reports.couldNotExportPdf'))
     } finally {
       setIsExportingPdf(false)
     }
@@ -466,7 +524,7 @@ function DocumentDependenciesPage({
       await loadDbReportBaseNames()
       onRefreshReports()
     } catch (deleteError) {
-      setDeleteReportError(deleteError instanceof Error ? deleteError.message : t('reports.couldNotDelete'))
+      setDeleteReportError(toUiMessage(deleteError, 'reports.couldNotDelete'))
     } finally {
       setIsDeletingReport(false)
     }
@@ -495,9 +553,10 @@ function DocumentDependenciesPage({
     setMarkdownContentError(null)
     setSavedDocumentForExport(null)
     setPdfExportError(null)
-    setDocumentMessage(null)
+    setDocumentNotice(null)
     setBaseline(null)
     setIsPreviewOpen(false)
+    setViewMode('edit')
 
     if (!reportName) {
       setDocumentName('')
@@ -561,11 +620,8 @@ function DocumentDependenciesPage({
             .join(', '),
           projectManager: existingDocument.projectManager,
         })
-        setDocumentMessage(
-          t('reports.documentExists', { version: existingDocument.versionNumber.toFixed(1) }),
-        )
       } else if (content === null) {
-        throw new Error(t('reports.couldNotLoadContent'))
+        throw new LocalizedError('reports.couldNotLoadContent')
       } else {
         setProjectManager('')
         setCostumer('')
@@ -575,7 +631,7 @@ function DocumentDependenciesPage({
       }
     } catch (loadError) {
       if (loadSequence === reportLoadSequence.current) {
-        setMarkdownContentError(loadError instanceof Error ? loadError.message : t('reports.couldNotLoadContent'))
+        setMarkdownContentError(toUiMessage(loadError, 'reports.couldNotLoadContent'))
       }
     } finally {
       if (loadSequence === reportLoadSequence.current) {
@@ -589,8 +645,27 @@ function DocumentDependenciesPage({
   const selectedCustomerCount = customers.filter((customer) => costumersListIds.includes(customer.id)).length
 
   const cards: DependencyCardModel[] = [
-    { kind: 'author', title: t('reports.authors'), icon: <UserIcon className="section-title-icon" />, people: authors, emptyMessage: t('reports.noAuthors') },
-    { kind: 'customer', title: t('reports.customers'), icon: <UsersIcon className="section-title-icon" />, people: customers, emptyMessage: t('reports.noCustomers'), selectionHint: t('reports.selectCustomers') },
+    {
+      kind: 'author',
+      title: t('reports.authorsCount', { count: selectedAuthorCount }),
+      icon: <UserIcon className="section-title-icon" />,
+      people: authors,
+      selectedIds: authorIds,
+      emptyMessage: t('reports.noAuthors'),
+      addLabel: t('reports.addAuthor'),
+      onToggle: toggleAuthor,
+    },
+    {
+      kind: 'customer',
+      title: t('reports.customersCount', { count: selectedCustomerCount }),
+      icon: <UsersIcon className="section-title-icon" />,
+      people: customers,
+      selectedIds: costumersListIds,
+      emptyMessage: t('reports.noCustomers'),
+      addLabel: t('reports.addCustomer'),
+      onToggle: toggleCostumersListEntry,
+      selectionHint: t('reports.selectCustomers'),
+    },
   ]
 
   const isReportListLoading = isLoadingReports || isLoadingDbReportBaseNames
@@ -605,87 +680,248 @@ function DocumentDependenciesPage({
     || !sameIdSet(baseline.costumersListIds, costumersListIds)
     || baseline.markdownContent !== markdownContent
 
-  const documentStatusTitle = selectedReportName
-    ? (documentStatusByReport.get(selectedReportName)?.isVersioned
-      ? t('reports.versioned', { version: (documentStatusByReport.get(selectedReportName)?.versionNumber ?? 0).toFixed(1) })
-      : t('reports.draft'))
-    : null
+  // "Reset changes" restores the document metadata to the last saved version, or to the
+  // initial draft values. Markdown content is autosaved to disk, so it is left untouched.
+  const metadataResetTarget = baseline ?? {
+    title: selectedReportName.replace(/\.md$/i, ''),
+    description: '',
+    projectManager: '',
+    costumer: '',
+    authorIds: [] as string[],
+    costumersListIds: [] as string[],
+  }
+  const hasMetadataChanges = selectedReportName !== '' && (
+    metadataResetTarget.title !== title
+    || metadataResetTarget.description !== description
+    || metadataResetTarget.projectManager !== projectManager
+    || metadataResetTarget.costumer !== costumer
+    || !sameIdSet(metadataResetTarget.authorIds, authorIds)
+    || !sameIdSet(metadataResetTarget.costumersListIds, costumersListIds)
+  )
 
-  const documentStatusVariant: 'success' | 'warning' | 'info' = selectedReportName
-    ? (documentStatusByReport.get(selectedReportName)?.isVersioned
-      ? 'success'
-      : 'info')
-    : 'info'
+  function resetChanges() {
+    setTitle(metadataResetTarget.title)
+    setDescription(metadataResetTarget.description)
+    setProjectManager(metadataResetTarget.projectManager)
+    setCostumer(metadataResetTarget.costumer)
+    setAuthorIds(metadataResetTarget.authorIds)
+    setCostumersListIds(metadataResetTarget.costumersListIds)
+    setDocumentNotice(null)
+  }
+
+  const selectedDocumentStatus = documentStatusByReport.get(selectedReportName)
+  const isEditorReady = selectedReportName !== '' && !isLoadingMarkdown
 
   function renderStatusLabel(reportName: string) {
     const status = documentStatusByReport.get(reportName)
     if (status?.isVersioned) {
       return (
-        <Label isCompact status="success" icon={<CheckCircleIcon />}>
+        <Label isCompact color="green" icon={<CheckCircleIcon />}>
           {t('reports.versioned', { version: status.versionNumber.toFixed(1) })}
         </Label>
       )
     }
     return (
-      <Label isCompact status="warning" icon={<PencilAltIcon />}>
+      <Label isCompact color="yellow" icon={<PencilAltIcon />}>
         {t('reports.draft')}
       </Label>
     )
   }
 
-  return <PageSection>
-    {error ? <Alert isInline variant="danger" title={t('reports.dependencyError')}>{error}</Alert> : null}
-    <div className="dependency-grid">
-      {cards.map((card) => {
-        const selectedCount = card.kind === 'author' ? selectedAuthorCount : selectedCustomerCount
+  function renderPeopleCard(card: DependencyCardModel) {
+    const headingId = `document-${card.kind}-heading`
 
-        return (
-          <Card key={card.kind} className="pf-v5-c-card dependency-card" isCompact>
-            <CardHeader>
-              <div className="reports-page-heading">
-                <Title headingLevel="h2" size="lg"><span className="section-title">{card.icon}{card.title}</span></Title>
-                <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
-                  <FlexItem>
-                    <Label color={selectedCount > 0 ? 'blue' : 'grey'} isCompact>
-                      {t('common.selected')}: {selectedCount}
-                    </Label>
-                  </FlexItem>
-                  <Button variant="primary" icon={<PlusIcon />} onClick={() => openDialog(card.kind)}>{t('reports.add')}</Button>
-                </Flex>
-              </div>
-            </CardHeader>
-            <CardBody>
-              {isLoading ? <SkeletonList label={t('common.loading')} rows={3} /> : card.people.length ? (
-                <>
-                  {card.selectionHint ? <small className="text-muted-foreground">{card.selectionHint}</small> : null}
-                  <ul className="dependency-list">{card.people.map((person) => <li key={person.id}><span>{person.name}</span><Button variant="plain" aria-label={t('reports.removePerson', { name: person.name })} icon={<TrashIcon />} onClick={() => void removePerson(card.kind, person)} isDisabled={deletingPersonId !== null} isLoading={deletingPersonId === person.id} /></li>)}</ul>
-                </>
-              ) : <EmptyListState title={card.emptyMessage} icon={card.icon} />}
-            </CardBody>
-          </Card>
-        )
-      })}
-    </div>
-    <Card className="pf-v5-c-card document-control-card">
-      <CardHeader>
-        <div className="reports-page-heading">
-          <Title headingLevel="h2" size="xl"><span className="section-title"><FileInvoiceIcon className="section-title-icon" />{t('reports.title')}</span></Title>
-          <Button type="button" variant="secondary" onClick={onRefreshReports} isDisabled={isReportListLoading}>
-            {isReportListLoading ? t('common.refreshing') : t('common.refresh')}
-          </Button>
-        </div>
-      </CardHeader>
-      <CardBody>
-        {reportsDownloadNotice ? (
-          <Alert isInline variant={reportsDownloadNotice.variant} title={reportsDownloadNotice.message} />
-        ) : null}
-        {reportsError ? <Alert isInline variant="warning" title={t('reports.couldNotLoadReports')}>{reportsError}</Alert> : null}
-        {documentMessage ? <Alert isInline variant="info" title={documentMessage} /> : null}
-        <div className="reports-workspace">
-          <div className="reports-list-panel">
-            <TextInput
-              type="search"
-              className="reports-search"
+    return (
+      <Card isCompact className="report-people-card" aria-labelledby={headingId}>
+        <CardHeader
+          actions={{
+            hasNoOffset: true,
+            actions: (
+              <Button variant="secondary" size="sm" icon={<PlusIcon />} onClick={() => openDialog(card.kind)}>
+                {card.addLabel}
+              </Button>
+            ),
+          }}
+        >
+          <CardTitle>
+            <Title headingLevel="h3" size="md" id={headingId}>
+              <span className="section-title report-people-card__title">
+                {card.icon}
+                <span>
+                  {card.title}
+                  <span className="pf-v6-c-form__label-required" aria-hidden="true"> *</span>
+                </span>
+              </span>
+            </Title>
+          </CardTitle>
+        </CardHeader>
+        <CardBody>
+          {isLoading ? <SkeletonList label={t('common.loading')} rows={3} /> : null}
+          {!isLoading && card.people.length === 0 ? (
+            <EmptyState variant="xs" className="report-people-empty" headingLevel="h4" titleText={card.emptyMessage} />
+          ) : null}
+          {!isLoading && card.people.length > 0 ? (
+            <>
+              <ul className="report-people-list" aria-labelledby={headingId}>
+                {card.people.map((person) => (
+                  <li key={person.id}>
+                    <Checkbox
+                      id={card.kind === 'author' ? `document-author-${person.id}` : `document-costumers-list-${person.id}`}
+                      label={person.name}
+                      isChecked={card.selectedIds.includes(person.id)}
+                      onChange={(_event, checked) => card.onToggle(person.id, checked)}
+                    />
+                    <Tooltip content={t('reports.removePerson', { name: person.name })}>
+                      <Button
+                        variant="plain"
+                        size="sm"
+                        aria-label={t('reports.removePerson', { name: person.name })}
+                        icon={<TrashIcon />}
+                        onClick={() => void removePerson(card.kind, person)}
+                        isDisabled={deletingPersonId !== null}
+                        isLoading={deletingPersonId === person.id}
+                      />
+                    </Tooltip>
+                  </li>
+                ))}
+              </ul>
+              {card.selectionHint ? (
+                <HelperText className="report-people-hint">
+                  <HelperTextItem>{card.selectionHint}</HelperTextItem>
+                </HelperText>
+              ) : null}
+            </>
+          ) : null}
+        </CardBody>
+      </Card>
+    )
+  }
+
+  function renderReportList() {
+    if (isReportListLoading) {
+      return <SkeletonList label={t('reports.loadingReports')} rows={5} />
+    }
+
+    if (mergedReports.length === 0 || filteredReportCount === 0) {
+      return (
+        <EmptyState
+          variant="sm"
+          headingLevel="h3"
+          icon={FileAltIcon}
+          titleText={mergedReports.length === 0 ? t('reports.noReports') : t('reports.noSearchResults')}
+        />
+      )
+    }
+
+    return (
+      <DataList
+        isCompact
+        className="reports-data-list"
+        aria-label={t('reports.reportFiles')}
+        selectedDataListItemId={selectedReportName}
+        onSelectDataListItem={(_event, id) => { void handleReportSelection(id) }}
+      >
+        {paginatedReports.map((report, index) => {
+          const labelId = `report-item-${index}-name`
+          return (
+            <DataListItem key={report.name} id={report.name} aria-labelledby={labelId}>
+              <DataListItemRow>
+                <DataListItemCells
+                  dataListCells={[
+                    <DataListCell key="report">
+                      <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsXs' }}>
+                        <Flex
+                          spaceItems={{ default: 'spaceItemsSm' }}
+                          alignItems={{ default: 'alignItemsCenter' }}
+                          flexWrap={{ default: 'nowrap' }}
+                        >
+                          <FileAltIcon className="section-title-icon" aria-hidden="true" />
+                          <span id={labelId} className="reports-data-list__name">
+                            <Truncate content={report.name} />
+                          </span>
+                        </Flex>
+                        <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
+                          {report.createdAt ? (
+                            <FlexItem>
+                              <Tooltip content={report.createdAt}>
+                                <time className="reports-data-list__date" dateTime={report.createdAt} tabIndex={0}>
+                                  {formatDateTime(report.createdAt, undefined, report.createdAt)}
+                                </time>
+                              </Tooltip>
+                            </FlexItem>
+                          ) : null}
+                          <FlexItem>{renderStatusLabel(report.name)}</FlexItem>
+                        </Flex>
+                      </Flex>
+                    </DataListCell>,
+                  ]}
+                />
+                <DataListAction
+                  id={`report-item-${index}-actions`}
+                  aria-labelledby={`report-item-${index}-actions ${labelId}`}
+                  aria-label={t('reports.deleteReport')}
+                >
+                  <Tooltip content={t('reports.deleteReport')}>
+                    <Button
+                      variant="plain"
+                      aria-label={`${t('reports.deleteReport')} ${report.name}`}
+                      icon={<TrashIcon />}
+                      onClick={(event) => { event.stopPropagation(); requestDeleteReport(report.name) }}
+                    />
+                  </Tooltip>
+                </DataListAction>
+              </DataListItemRow>
+            </DataListItem>
+          )
+        })}
+      </DataList>
+    )
+  }
+
+  return <PageSection>
+    {error ? (
+      <Alert isInline variant="danger" title={t('reports.dependencyError')} className="reports-page-alert">
+        {formatUiMessage(error, t)}
+      </Alert>
+    ) : null}
+    <Grid hasGutter>
+      <GridItem md={4}>
+        <Card isFullHeight className="reports-list-card">
+          <CardHeader
+            actions={{
+              hasNoOffset: true,
+              actions: (
+                <Tooltip content={t('common.refresh')}>
+                  <Button
+                    type="button"
+                    variant="plain"
+                    icon={<SyncAltIcon />}
+                    aria-label={t('common.refresh')}
+                    onClick={onRefreshReports}
+                    isDisabled={isReportListLoading}
+                  />
+                </Tooltip>
+              ),
+            }}
+          >
+            <CardTitle>
+              <Title headingLevel="h2" size="lg">
+                <span className="section-title"><FileInvoiceIcon className="section-title-icon" />{t('reports.generatedReports')}</span>
+              </Title>
+            </CardTitle>
+            <Content component="p" className="card-subtitle" aria-live="polite">
+              {t('reports.paginationCount', { count: mergedReports.length })}
+            </Content>
+          </CardHeader>
+          <CardBody className="reports-list-card__body">
+            {reportsDownloadNotice ? (
+              <Alert isInline variant={reportsDownloadNotice.variant} title={formatUiMessage(reportsDownloadNotice.message, t)} />
+            ) : null}
+            {reportsError ? <Alert isInline variant="warning" title={t('reports.couldNotLoadReports')}>{reportsError}</Alert> : null}
+            {deleteReportError ? (
+              <Alert isInline variant="danger" title={t('reports.couldNotDeleteTitle')}>{formatUiMessage(deleteReportError, t)}</Alert>
+            ) : null}
+            <SearchInput
               aria-label={t('reports.search')}
               placeholder={t('reports.search')}
               value={reportSearch}
@@ -693,23 +929,13 @@ function DocumentDependenciesPage({
                 setReportSearch(value)
                 setReportPage(1)
               }}
+              onClear={() => {
+                setReportSearch('')
+                setReportPage(1)
+              }}
             />
-            {isReportListLoading ? (
-              <SkeletonList label={t('reports.loadingReports')} rows={5} />
-            ) : null}
-            {!isReportListLoading && mergedReports.length === 0 ? (
-              <EmptyListState title={t('reports.noReports')} icon={<FileAltIcon />} />
-            ) : null}
-            {!isReportListLoading && mergedReports.length > 0 && filteredReportCount === 0 ? (
-              <EmptyListState title={t('reports.noSearchResults')} icon={<FileAltIcon />} />
-            ) : null}
-            {!isReportListLoading && filteredReportCount > 0 ? (
-              <div className="reports-pagination-row">
-                <span aria-live="polite">
-                  {t('reports.paginationCount', { count: filteredReportCount })}
-                  {' · '}
-                  {t('reports.paginationSummary', { page: currentReportPage, total: reportPageCount })}
-                </span>
+            <div className="reports-list-toolbar">
+              {!isReportListLoading && filteredReportCount > 0 ? (
                 <Pagination
                   className="reports-pagination"
                   variant={PaginationVariant.top}
@@ -734,47 +960,11 @@ function DocumentDependenciesPage({
                     toLastPageAriaLabel: t('reports.paginationLastPage'),
                   }}
                 />
-              </div>
-            ) : null}
-            {!isReportListLoading && filteredReportCount > 0 ? (
-              <Menu className="report-files-menu" aria-label={t('reports.reportFiles')}>
-                <MenuContent>
-                  <MenuList>
-                    {paginatedReports.map((report) => (
-                      <MenuItem
-                        key={report.name}
-                        itemId={report.name}
-                        isSelected={selectedReportName === report.name}
-                        icon={<FileAltIcon />}
-                        description={
-                          <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
-                            {report.createdAt ? <FlexItem>{report.createdAt}</FlexItem> : null}
-                            <FlexItem>{renderStatusLabel(report.name)}</FlexItem>
-                          </Flex>
-                        }
-                        actions={
-                          <Tooltip content={t('reports.deleteReport')}>
-                            <Button
-                              variant="plain"
-                              aria-label={`${t('reports.deleteReport')} ${report.name}`}
-                              icon={<TrashIcon />}
-                              onClick={(event) => { event.stopPropagation(); requestDeleteReport(report.name) }}
-                            />
-                          </Tooltip>
-                        }
-                        onClick={() => { void handleReportSelection(report.name) }}
-                      >
-                        {report.name}
-                      </MenuItem>
-                    ))}
-                  </MenuList>
-                </MenuContent>
-              </Menu>
-            ) : null}
-            <div className="reports-list-actions">
+              ) : <span />}
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
                 icon={<DownloadIcon />}
                 onClick={() => void downloadReports()}
                 isDisabled={isDownloadingReports}
@@ -783,141 +973,198 @@ function DocumentDependenciesPage({
                 {t('reports.downloadAll')}
               </Button>
             </div>
-          </div>
-          <section className="report-editor-panel" aria-live="polite">
-            <div className="report-editor-heading">
-              <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
-                <FlexItem>
-                  <Title headingLevel="h3" size="lg">
-                    {selectedReportName || t('reports.selectReport')}
-                  </Title>
-                </FlexItem>
-                {selectedReportName && !isLoadingMarkdown ? (
-                  <>
-                    <FlexItem className="report-editor-actions-item">
-                      <div className="report-editor-actions">
-                        <Tooltip content={t('reports.edit')}>
-                          <Button
-                            type="button"
-                            variant="plain"
-                            icon={<PencilAltIcon />}
-                            aria-label={`${t('reports.edit')} ${selectedReportName}`}
-                            isDisabled={isSavingDocument}
-                            onClick={() => setIsEditorOpen(true)}
-                          />
-                        </Tooltip>
-                        <Tooltip content={t('reports.preview')}>
-                          <Button
-                            type="button"
-                            variant="plain"
-                            icon={<EyeIcon />}
-                            aria-label={`${t('reports.preview')} ${selectedReportName}`}
-                            onClick={() => setIsPreviewOpen(true)}
-                          />
-                        </Tooltip>
-                        <Tooltip content={t('reports.download')}>
-                          <Button
-                            type="button"
-                            variant="plain"
-                            icon={<DownloadIcon />}
-                            aria-label={`${t('reports.download')} ${selectedReportName}`}
-                            onClick={downloadMarkdown}
-                          />
-                        </Tooltip>
-                      </div>
-                    </FlexItem>
-                    <FlexItem>{renderStatusLabel(selectedReportName)}</FlexItem>
-                  </>
-                ) : null}
-              </Flex>
-            </div>
-            {deleteReportError ? (
-              <Alert isInline variant="danger" title={t('reports.couldNotDeleteTitle')}>{deleteReportError}</Alert>
-            ) : null}
-            {markdownContentError ? (
-              <Alert isInline variant="danger" title={t('reports.couldNotLoadTitle')}>{markdownContentError}</Alert>
-            ) : null}
-            {!selectedReportName && !isLoadingMarkdown ? (
-              <EmptyListState title={t('reports.selectReport')} description={t('reports.chooseReport')} icon={<FileAltIcon />} />
-            ) : null}
-            {isLoadingMarkdown ? (
-              <SkeletonList label={t('reports.loadingReport')} rows={8} />
-            ) : null}
-            {selectedReportName && !isLoadingMarkdown ? (
-              <Form className="document-control-form" onSubmit={(event) => { event.preventDefault(); void submitDocument() }}>
-                <Alert isInline variant={documentStatusVariant} title={documentStatusTitle ?? t('reports.selectReport')}>
-                  {documentStatusByReport.get(selectedReportName)?.isVersioned
-                    ? t('reports.documentExists', { version: (documentStatusByReport.get(selectedReportName)?.versionNumber ?? 0).toFixed(1) })
-                    : t('reports.versionHelp')}
-                </Alert>
-                <FormGroup label={t('reports.documentName')} fieldId="document-name">
-                  <TextInput id="document-name" value={documentName} isDisabled readOnlyVariant="default" />
-                  <small>{t('reports.documentNameHelp')}</small>
-                </FormGroup>
-                <FormGroup label={t('reports.documentTitle')} isRequired fieldId="document-title"><TextInput id="document-title" value={title} onChange={(_event, value) => setTitle(value)} /></FormGroup>
-                <FormGroup label={t('reports.description')} isRequired fieldId="document-description"><TextInput id="document-description" value={description} onChange={(_event, value) => setDescription(value)} /></FormGroup>
-                <FormGroup label={t('reports.projectManager')} isRequired fieldId="document-project-manager"><TextInput id="document-project-manager" value={projectManager} onChange={(_event, value) => setProjectManager(value)} /></FormGroup>
-                <FormGroup label={t('reports.costumer')} isRequired fieldId="document-costumer"><TextInput id="document-costumer" value={costumer} onChange={(_event, value) => setCostumer(value)} /></FormGroup>
-                <FormGroup label={t('reports.author')} isRequired fieldId="document-author">
-                  <div className="namespace-selector-list" id="document-author">
-                    {isLoading ? <SkeletonList label={t('common.loading')} rows={3} /> : null}
-                    {!isLoading && authors.length === 0 ? <EmptyListState title={t('reports.noAuthors')} icon={<UserIcon />} /> : null}
-                    {!isLoading ? authors.map((author) => (
-                      <Checkbox
-                        key={author.id}
-                        id={`document-author-${author.id}`}
-                        label={author.name}
-                        isChecked={authorIds.includes(author.id)}
-                        onChange={(_event, checked) => toggleAuthor(author.id, checked)}
-                      />
-                    )) : null}
-                  </div>
-                </FormGroup>
-                <FormGroup label={t('reports.costumersList')} isRequired fieldId="document-costumers-list">
-                  <div className="namespace-selector-list" id="document-costumers-list">
-                    {isLoading ? <SkeletonList label={t('common.loading')} rows={3} /> : null}
-                    {!isLoading && customers.length === 0 ? <EmptyListState title={t('reports.noCustomers')} icon={<UsersIcon />} /> : null}
-                    {!isLoading ? customers.map((customer) => (
-                      <Checkbox
-                        key={customer.id}
-                        id={`document-costumers-list-${customer.id}`}
-                        label={customer.name}
-                        isChecked={costumersListIds.includes(customer.id)}
-                        onChange={(_event, checked) => toggleCostumersListEntry(customer.id, checked)}
-                      />
-                    )) : null}
-                  </div>
-                  <small className="text-muted-foreground">{t('reports.selectCustomers')}</small>
-                </FormGroup>
-                <small>{t('reports.versionHelp')}</small>
-                <div className="document-control-form__actions">
-                  <Button
-                    type="submit"
-                    variant={isDirty ? 'primary' : 'secondary'}
-                    isLoading={isSavingDocument}
-                    isDisabled={isSavingDocument || isCheckingExistingDocument || !isDirty}
+            {renderReportList()}
+          </CardBody>
+        </Card>
+      </GridItem>
+      <GridItem md={8}>
+        <Card isFullHeight className="report-detail-card" aria-live="polite">
+          {selectedReportName ? (
+            <CardHeader
+              actions={{
+                hasNoOffset: true,
+                actions: (
+                  <Flex
+                    spaceItems={{ default: 'spaceItemsSm' }}
+                    alignItems={{ default: 'alignItemsCenter' }}
+                    flexWrap={{ default: 'wrap', xl: 'nowrap' }}
                   >
-                    {t('reports.saveDocument')}
-                  </Button>
-                  {savedDocumentForExport ? (
+                    <ToggleGroup isCompact aria-label={t('reports.viewMode')}>
+                      <ToggleGroupItem
+                        buttonId="report-view-mode-edit"
+                        icon={<PencilAltIcon />}
+                        text={t('reports.editMetadata')}
+                        isSelected={viewMode === 'edit'}
+                        isDisabled={!isEditorReady}
+                        onChange={() => setViewMode('edit')}
+                      />
+                      <ToggleGroupItem
+                        buttonId="report-view-mode-preview"
+                        icon={<EyeIcon />}
+                        text={t('reports.previewReport')}
+                        isSelected={viewMode === 'preview'}
+                        isDisabled={!isEditorReady}
+                        onChange={() => setViewMode('preview')}
+                      />
+                    </ToggleGroup>
                     <Button
                       type="button"
                       variant="secondary"
-                      icon={<FilePdfIcon />}
-                      onClick={() => void exportSavedDocumentPdf()}
-                      isLoading={isExportingPdf}
+                      icon={<DownloadIcon />}
+                      onClick={downloadMarkdown}
+                      isDisabled={!isEditorReady}
                     >
-                      {t('reports.exportPdf')}
+                      {t('reports.download')}
                     </Button>
-                  ) : null}
-                </div>
-                {pdfExportError ? <Alert isInline variant="danger" title={t('reports.couldNotExportTitle')}>{pdfExportError}</Alert> : null}
-              </Form>
+                  </Flex>
+                ),
+              }}
+            >
+              <Flex
+                spaceItems={{ default: 'spaceItemsSm' }}
+                alignItems={{ default: 'alignItemsCenter' }}
+                flexWrap={{ default: 'nowrap' }}
+                className="report-detail-card__title"
+              >
+                <CardTitle>
+                  <Title headingLevel="h2" size="lg"><Truncate content={selectedReportName} /></Title>
+                </CardTitle>
+                <FlexItem>{renderStatusLabel(selectedReportName)}</FlexItem>
+              </Flex>
+            </CardHeader>
+          ) : null}
+          <CardBody className={selectedReportName ? 'report-detail-card__body' : 'report-detail-card__body report-detail-card__body--empty'}>
+            {!selectedReportName && !isLoadingMarkdown ? (
+              <EmptyState headingLevel="h3" icon={FileAltIcon} titleText={t('reports.selectReport')}>
+                <EmptyStateBody>{t('reports.chooseReport')}</EmptyStateBody>
+              </EmptyState>
             ) : null}
-          </section>
-        </div>
-      </CardBody>
-    </Card>
+            {isLoadingMarkdown ? <SkeletonList label={t('reports.loadingReport')} rows={8} /> : null}
+            {markdownContentError ? (
+              <Alert isInline variant="danger" title={t('reports.couldNotLoadTitle')}>{formatUiMessage(markdownContentError, t)}</Alert>
+            ) : null}
+            {isEditorReady ? (
+              <>
+                <Alert isInline variant="info" title={t('reports.versionHelp')}>
+                  {selectedDocumentStatus?.isVersioned
+                    ? t('reports.documentExists', { version: selectedDocumentStatus.versionNumber.toFixed(1) })
+                    : null}
+                </Alert>
+                {documentNotice ? (
+                  <Alert isInline variant={documentNotice.variant} title={formatUiMessage(documentNotice.message, t)} />
+                ) : null}
+                {pdfExportError ? (
+                  <Alert isInline variant="danger" title={t('reports.couldNotExportTitle')}>{formatUiMessage(pdfExportError, t)}</Alert>
+                ) : null}
+                <Form
+                  id="document-control-form"
+                  hidden={viewMode !== 'edit'}
+                  onSubmit={(event) => { event.preventDefault(); void submitDocument() }}
+                >
+                  <Grid hasGutter md={6}>
+                    <GridItem>
+                      <FormGroup label={t('reports.documentTitle')} isRequired fieldId="document-title">
+                        <TextInput id="document-title" value={title} onChange={(_event, value) => setTitle(value)} />
+                      </FormGroup>
+                    </GridItem>
+                    <GridItem>
+                      <FormGroup label={t('reports.documentName')} fieldId="document-name">
+                        <TextInput
+                          id="document-name"
+                          value={documentName}
+                          readOnlyVariant="default"
+                          aria-describedby="document-name-helper"
+                        />
+                        <FormHelperText>
+                          <HelperText id="document-name-helper">
+                            <HelperTextItem>{t('reports.documentNameHelp')}</HelperTextItem>
+                          </HelperText>
+                        </FormHelperText>
+                      </FormGroup>
+                    </GridItem>
+                    <GridItem md={12}>
+                      <FormGroup label={t('reports.description')} isRequired fieldId="document-description">
+                        <TextArea
+                          id="document-description"
+                          rows={3}
+                          resizeOrientation="vertical"
+                          value={description}
+                          onChange={(_event, value) => setDescription(value)}
+                        />
+                      </FormGroup>
+                    </GridItem>
+                    <GridItem>
+                      <FormGroup label={t('reports.projectManager')} isRequired fieldId="document-project-manager">
+                        <TextInput id="document-project-manager" value={projectManager} onChange={(_event, value) => setProjectManager(value)} />
+                      </FormGroup>
+                    </GridItem>
+                    <GridItem>
+                      <FormGroup label={t('reports.customer')} isRequired fieldId="document-costumer">
+                        <TextInput id="document-costumer" value={costumer} onChange={(_event, value) => setCostumer(value)} />
+                      </FormGroup>
+                    </GridItem>
+                    {cards.map((card) => <GridItem key={card.kind}>{renderPeopleCard(card)}</GridItem>)}
+                  </Grid>
+                </Form>
+                {viewMode === 'preview' ? (
+                  <section className="report-preview-pane" aria-label={t('reports.reportPreview')}>
+                    <div className="report-preview-pane__toolbar">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        icon={<PencilAltIcon />}
+                        isDisabled={isSavingDocument}
+                        onClick={() => setIsEditorOpen(true)}
+                      >
+                        {t('reports.editContent')}
+                      </Button>
+                    </div>
+                    <div className="report-preview-pane__viewer">
+                      <MarkdownViewer content={markdownContent} />
+                    </div>
+                  </section>
+                ) : null}
+              </>
+            ) : null}
+          </CardBody>
+          {isEditorReady ? (
+            <CardFooter>
+              <ActionGroup className="report-detail-card__actions">
+                <Button
+                  type="submit"
+                  form="document-control-form"
+                  variant="primary"
+                  isLoading={isSavingDocument}
+                  isDisabled={isSavingDocument || isCheckingExistingDocument || !isDirty}
+                >
+                  {t('reports.saveDocument')}
+                </Button>
+                {savedDocumentForExport ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={<FilePdfIcon />}
+                    onClick={() => void exportSavedDocumentPdf()}
+                    isLoading={isExportingPdf}
+                  >
+                    {t('reports.exportPdf')}
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="link"
+                  onClick={resetChanges}
+                  isDisabled={isSavingDocument || !hasMetadataChanges}
+                >
+                  {t('reports.resetChanges')}
+                </Button>
+              </ActionGroup>
+            </CardFooter>
+          ) : null}
+        </Card>
+      </GridItem>
+    </Grid>
     {isEditorOpen && selectedReportName ? (
       <ReportMarkdownEditor
         key={selectedReportName}

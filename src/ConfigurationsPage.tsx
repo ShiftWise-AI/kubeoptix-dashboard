@@ -1,22 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import {
   Alert,
   Button,
   Card,
   CardBody,
+  CardFooter,
   CardHeader,
+  CardTitle,
+  Content,
   DescriptionList,
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
+  Divider,
+  Flex,
+  FlexItem,
   Form,
   FormGroup,
   FormHelperText,
   FormSelect,
   FormSelectOption,
+  Grid,
+  GridItem,
   HelperText,
   HelperTextItem,
+  Label,
+  List,
+  ListItem,
   Modal,
   ModalBody,
   ModalFooter,
@@ -26,6 +37,7 @@ import {
   Spinner,
   TextInput,
   Title,
+  Tooltip,
 } from '@patternfly/react-core'
 import {
   createSystemSettings,
@@ -41,8 +53,16 @@ import {
   type SystemSettings,
   type SystemSettingsInput,
 } from './services/settingsService'
-import { CogIcon } from '@patternfly/react-icons'
-import { DEFAULT_LANGUAGE, useI18n, type TranslationKey } from './i18n'
+import {
+  BanIcon,
+  BrainIcon,
+  CheckCircleIcon,
+  CogIcon,
+  CpuIcon,
+  PencilAltIcon,
+  UploadIcon,
+} from '@patternfly/react-icons'
+import { DEFAULT_LANGUAGE, useDateTimeFormatter, useI18n, type TranslationKey } from './i18n'
 
 type ConfigurationsPageProps = {
   onSettingsChange: (settings: SystemSettings | null) => void
@@ -112,6 +132,7 @@ function extractionLabelKey(method: ExtractionMethod): TranslationKey {
 
 function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
   const { t, setLanguage } = useI18n()
+  const { getFormattedDateTime } = useDateTimeFormatter()
   const [settings, setSettings] = useState<SystemSettings | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -329,7 +350,22 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
           type="file"
           accept="image/png,image/jpeg,image/webp,image/svg+xml"
           onChange={handleLogoSelected}
+          className="settings-logo-input"
         />
+        <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapMd' }}>
+          <Button
+            variant="secondary"
+            icon={<UploadIcon />}
+            onClick={() => logoInputRef.current?.click()}
+            isDisabled={isSaving}
+            aria-describedby="settings-logo-file-name"
+          >
+            {t('settings.logoChoose')}
+          </Button>
+          <span id="settings-logo-file-name" className="settings-muted-text">
+            {pendingLogoFile?.name ?? t('settings.logoNoFile')}
+          </span>
+        </Flex>
         <FormHelperText>
           <HelperText>
             <HelperTextItem variant={logoError ? 'error' : 'default'}>
@@ -371,85 +407,206 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
 
   function renderSetupChecklist() {
     return (
-      <div style={{ marginTop: '1rem', marginBottom: '1rem' }}>
-        <strong>{t('settings.initialChecklistTitle')}</strong>
-        <ul style={{ marginTop: '0.5rem', marginBottom: 0, paddingLeft: '1.25rem' }}>
-          <li>{t('settings.initialChecklistLanguage')}</li>
-          <li>{t('settings.initialChecklistIntegrations')}</li>
-          <li>{t('settings.initialChecklistWorkflow')}</li>
-          <li>{t('settings.initialChecklistBranding')}</li>
-        </ul>
-      </div>
+      <section className="settings-checklist" aria-labelledby="settings-checklist-title">
+        <Title headingLevel="h3" size="md" id="settings-checklist-title">
+          {t('settings.initialChecklistTitle')}
+        </Title>
+        <List>
+          <ListItem>{t('settings.initialChecklistLanguage')}</ListItem>
+          <ListItem>{t('settings.initialChecklistIntegrations')}</ListItem>
+          <ListItem>{t('settings.initialChecklistWorkflow')}</ListItem>
+          <ListItem>{t('settings.initialChecklistBranding')}</ListItem>
+        </List>
+      </section>
     )
   }
 
   function renderFormFields() {
     return (
+      <Grid hasGutter md={6}>
+        <GridItem>
+          <FormGroup label={t('settings.language')} isRequired fieldId="settings-language">
+            <FormSelect
+              id="settings-language"
+              value={formState.language}
+              onChange={(_event, value) => updateFormField('language', value as Language)}
+            >
+              {LANGUAGE_OPTION_KEYS.map((option) => (
+                <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
+              ))}
+            </FormSelect>
+          </FormGroup>
+        </GridItem>
+        <GridItem>
+          <FormGroup label={t('settings.status')} isRequired fieldId="settings-status">
+            <FormSelect
+              id="settings-status"
+              value={formState.status}
+              onChange={(_event, value) => updateFormField('status', value as SettingsStatus)}
+            >
+              {STATUS_OPTION_KEYS.map((option) => (
+                <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
+              ))}
+            </FormSelect>
+          </FormGroup>
+        </GridItem>
+        <GridItem md={12}>
+          <FormGroup label={t('settings.defaultExtractionMethod')} isRequired fieldId="settings-extraction-method">
+            <FormSelect
+              id="settings-extraction-method"
+              value={formState.defaultExtractionMethod}
+              onChange={(_event, value) => updateFormField('defaultExtractionMethod', value as ExtractionMethod)}
+            >
+              {EXTRACTION_METHOD_OPTION_KEYS.map((option) => (
+                <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
+              ))}
+            </FormSelect>
+          </FormGroup>
+        </GridItem>
+        <GridItem>
+          <FormGroup label={t('settings.cursorModel')} fieldId="settings-cursor-model">
+            <TextInput
+              id="settings-cursor-model"
+              value={formState.cursorModel}
+              onChange={(_event, value) => updateFormField('cursorModel', value)}
+            />
+          </FormGroup>
+        </GridItem>
+        <GridItem>
+          <FormGroup label={t('settings.cursorApiKey')} fieldId="settings-cursor-api-key">
+            <TextInput
+              id="settings-cursor-api-key"
+              type="password"
+              value={formState.cursorApiKey}
+              onChange={(_event, value) => updateFormField('cursorApiKey', value)}
+            />
+          </FormGroup>
+        </GridItem>
+        <GridItem>
+          <FormGroup label={t('settings.llmModel')} fieldId="settings-llm-model">
+            <TextInput
+              id="settings-llm-model"
+              value={formState.llmModel}
+              onChange={(_event, value) => updateFormField('llmModel', value)}
+            />
+          </FormGroup>
+        </GridItem>
+        <GridItem>
+          <FormGroup label={t('settings.llmApiKey')} fieldId="settings-llm-api-key">
+            <TextInput
+              id="settings-llm-api-key"
+              type="password"
+              value={formState.llmApiKey}
+              onChange={(_event, value) => updateFormField('llmApiKey', value)}
+            />
+          </FormGroup>
+        </GridItem>
+        <GridItem md={12}>{renderLogoField()}</GridItem>
+      </Grid>
+    )
+  }
+
+  function renderCardTitle(headingId: string) {
+    return (
+      <Flex alignItems={{ default: 'alignItemsCenter' }} gap={{ default: 'gapMd' }} flexWrap={{ default: 'nowrap' }}>
+        <FlexItem className="settings-card-icon" aria-hidden="true">
+          <CogIcon />
+        </FlexItem>
+        <FlexItem>
+          <CardTitle>
+            <Title headingLevel="h2" size="xl" id={headingId}>
+              {t('settings.systemSettings')}
+            </Title>
+          </CardTitle>
+          <Content component="p" className="settings-muted-text">
+            {t('settings.subtitle')}
+          </Content>
+        </FlexItem>
+      </Flex>
+    )
+  }
+
+  function renderOptionalText(value: string, className?: string) {
+    const trimmed = value.trim()
+    if (!trimmed) {
+      return <em className="settings-muted-text">{t('common.notConfigured')}</em>
+    }
+    return <code className={className ?? 'settings-model-value'}>{trimmed}</code>
+  }
+
+  function renderExtractionMethod(method: ExtractionMethod) {
+    return (
+      <Label color="blue" icon={method === 'ml' ? <CpuIcon /> : <BrainIcon />}>
+        {t(extractionLabelKey(method))}
+      </Label>
+    )
+  }
+
+  function renderStatus(status: SettingsStatus) {
+    return status === 'active' ? (
+      <Label color="green" icon={<CheckCircleIcon />}>{t(statusLabelKey(status))}</Label>
+    ) : (
+      <Label color="grey" icon={<BanIcon />}>{t(statusLabelKey(status))}</Label>
+    )
+  }
+
+  function renderCreatedAt(value: string) {
+    const formatted = getFormattedDateTime(value)
+    if (!formatted) {
+      return value.trim() ? value : <em className="settings-muted-text">{t('common.notAvailable')}</em>
+    }
+    return (
+      <Tooltip content={formatted.raw}>
+        <time dateTime={formatted.iso} tabIndex={0} className="settings-timestamp">
+          {formatted.label}
+        </time>
+      </Tooltip>
+    )
+  }
+
+  function renderDetailsGroup(id: string, titleKey: TranslationKey, items: { term: string; value: ReactNode }[]) {
+    return (
+      <section className="settings-details-group" aria-labelledby={id}>
+        <Title headingLevel="h3" size="md" id={id} className="settings-details-group-title">
+          {t(titleKey)}
+        </Title>
+        <DescriptionList columnModifier={{ default: '1Col', md: '2Col', lg: '3Col' }} isHorizontal={false}>
+          {items.map((item) => (
+            <DescriptionListGroup key={item.term}>
+              <DescriptionListTerm>{item.term}</DescriptionListTerm>
+              <DescriptionListDescription>{item.value}</DescriptionListDescription>
+            </DescriptionListGroup>
+          ))}
+        </DescriptionList>
+      </section>
+    )
+  }
+
+  function renderSettingsDetails(current: SystemSettings) {
+    return (
       <>
-        <FormGroup label={t('settings.language')} isRequired fieldId="settings-language">
-          <FormSelect
-            id="settings-language"
-            value={formState.language}
-            onChange={(_event, value) => updateFormField('language', value as Language)}
-          >
-            {LANGUAGE_OPTION_KEYS.map((option) => (
-              <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
-            ))}
-          </FormSelect>
-        </FormGroup>
-        <FormGroup label={t('settings.cursorApiKey')} fieldId="settings-cursor-api-key">
-          <TextInput
-            id="settings-cursor-api-key"
-            type="password"
-            value={formState.cursorApiKey}
-            onChange={(_event, value) => updateFormField('cursorApiKey', value)}
-          />
-        </FormGroup>
-        <FormGroup label={t('settings.cursorModel')} fieldId="settings-cursor-model">
-          <TextInput
-            id="settings-cursor-model"
-            value={formState.cursorModel}
-            onChange={(_event, value) => updateFormField('cursorModel', value)}
-          />
-        </FormGroup>
-        <FormGroup label={t('settings.llmApiKey')} fieldId="settings-llm-api-key">
-          <TextInput
-            id="settings-llm-api-key"
-            type="password"
-            value={formState.llmApiKey}
-            onChange={(_event, value) => updateFormField('llmApiKey', value)}
-          />
-        </FormGroup>
-        <FormGroup label={t('settings.llmModel')} fieldId="settings-llm-model">
-          <TextInput
-            id="settings-llm-model"
-            value={formState.llmModel}
-            onChange={(_event, value) => updateFormField('llmModel', value)}
-          />
-        </FormGroup>
-        <FormGroup label={t('settings.defaultExtractionMethod')} isRequired fieldId="settings-extraction-method">
-          <FormSelect
-            id="settings-extraction-method"
-            value={formState.defaultExtractionMethod}
-            onChange={(_event, value) => updateFormField('defaultExtractionMethod', value as ExtractionMethod)}
-          >
-            {EXTRACTION_METHOD_OPTION_KEYS.map((option) => (
-              <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
-            ))}
-          </FormSelect>
-        </FormGroup>
-        <FormGroup label={t('settings.status')} isRequired fieldId="settings-status">
-          <FormSelect
-            id="settings-status"
-            value={formState.status}
-            onChange={(_event, value) => updateFormField('status', value as SettingsStatus)}
-          >
-            {STATUS_OPTION_KEYS.map((option) => (
-              <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
-            ))}
-          </FormSelect>
-        </FormGroup>
-        {renderLogoField()}
+        {renderDetailsGroup('settings-group-ai', 'settings.groupAiEngine', [
+          { term: t('settings.defaultExtractionMethod'), value: renderExtractionMethod(current.defaultExtractionMethod) },
+          { term: t('settings.llmModel'), value: renderOptionalText(current.llmModel) },
+          { term: t('settings.cursorModel'), value: renderOptionalText(current.cursorModel) },
+        ])}
+        <Divider />
+        {renderDetailsGroup('settings-group-identity', 'settings.groupIdentity', [
+          { term: t('settings.language'), value: t(languageLabelKey(current.language)) },
+          { term: t('settings.status'), value: renderStatus(current.status) },
+          {
+            term: t('settings.logo'),
+            value: storedLogoUrl ? (
+              <img src={storedLogoUrl} alt={t('settings.logoAlt')} className="settings-logo-thumbnail" />
+            ) : (
+              <Label isCompact variant="outline">{t('settings.logoNone')}</Label>
+            ),
+          },
+        ])}
+        <Divider />
+        {renderDetailsGroup('settings-group-audit', 'settings.groupAudit', [
+          { term: t('settings.createdAt'), value: renderCreatedAt(current.createdAt) },
+        ])}
       </>
     )
   }
@@ -470,10 +627,8 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
         </Alert>
       ) : null}
       {!settings ? (
-        <Card className="pf-v5-c-card">
-          <CardHeader>
-            <Title headingLevel="h2" size="xl"><span className="section-title"><CogIcon className="section-title-icon" />{t('settings.systemSettings')}</span></Title>
-          </CardHeader>
+        <Card aria-labelledby="settings-setup-title" className="settings-card">
+          <CardHeader>{renderCardTitle('settings-setup-title')}</CardHeader>
           <CardBody>
             <Alert isInline variant="info" title={t('settings.initialRequired')}>
               {t('settings.initialRequiredBody')}
@@ -495,57 +650,29 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
           </CardBody>
         </Card>
       ) : (
-        <Card className="pf-v5-c-card">
-          <CardHeader>
-            <div className="reports-page-heading">
-              <Title headingLevel="h2" size="xl"><span className="section-title"><CogIcon className="section-title-icon" />{t('settings.systemSettings')}</span></Title>
-              <Button type="button" variant="secondary" onClick={openEditModal}>
-                {t('settings.editSettings')}
-              </Button>
-            </div>
+        <Card aria-labelledby="settings-details-title" className="settings-card">
+          <CardHeader
+            actions={{
+              actions: (
+                <Button type="button" variant="primary" icon={<PencilAltIcon />} onClick={openEditModal}>
+                  {t('settings.editSettings')}
+                </Button>
+              ),
+              hasNoOffset: true,
+            }}
+          >
+            {renderCardTitle('settings-details-title')}
           </CardHeader>
-          <CardBody>
-            <DescriptionList isHorizontal>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.language')}</DescriptionListTerm>
-                <DescriptionListDescription>{t(languageLabelKey(settings.language))}</DescriptionListDescription>
-              </DescriptionListGroup>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.cursorModel')}</DescriptionListTerm>
-                <DescriptionListDescription>{settings.cursorModel}</DescriptionListDescription>
-              </DescriptionListGroup>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.llmModel')}</DescriptionListTerm>
-                <DescriptionListDescription>{settings.llmModel}</DescriptionListDescription>
-              </DescriptionListGroup>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.defaultExtractionMethod')}</DescriptionListTerm>
-                <DescriptionListDescription>{t(extractionLabelKey(settings.defaultExtractionMethod))}</DescriptionListDescription>
-              </DescriptionListGroup>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.status')}</DescriptionListTerm>
-                <DescriptionListDescription>{t(statusLabelKey(settings.status))}</DescriptionListDescription>
-              </DescriptionListGroup>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.logo')}</DescriptionListTerm>
-                <DescriptionListDescription>
-                  {storedLogoUrl ? (
-                    <img src={storedLogoUrl} alt={t('settings.logoAlt')} className="settings-logo-preview-image" />
-                  ) : (
-                    t('settings.logoNone')
-                  )}
-                </DescriptionListDescription>
-              </DescriptionListGroup>
-              <DescriptionListGroup>
-                <DescriptionListTerm>{t('settings.createdAt')}</DescriptionListTerm>
-                <DescriptionListDescription>{settings.createdAt}</DescriptionListDescription>
-              </DescriptionListGroup>
-            </DescriptionList>
-          </CardBody>
+          <CardBody className="settings-details">{renderSettingsDetails(settings)}</CardBody>
+          <CardFooter>
+            <Alert variant="info" isInline isPlain title={t('settings.globalScopeNote')} />
+          </CardFooter>
         </Card>
       )}
       <Modal
+        className="settings-edit-modal"
         variant={ModalVariant.medium}
+        aria-labelledby="edit-settings-modal-title"
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
       >
@@ -570,7 +697,7 @@ function ConfigurationsPage({ onSettingsChange }: ConfigurationsPageProps) {
           >
             {t('settings.saveChanges')}
           </Button>
-          <Button variant="link" onClick={() => setIsEditModalOpen(false)} isDisabled={isSaving}>
+          <Button variant="secondary" onClick={() => setIsEditModalOpen(false)} isDisabled={isSaving}>
             {t('common.cancel')}
           </Button>
         </ModalFooter>
