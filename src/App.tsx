@@ -41,6 +41,7 @@ import {
 import type { TreeViewDataItem } from '@patternfly/react-core'
 import {
   ChartLineIcon,
+  DownloadIcon,
   FileAltIcon,
   FolderIcon,
   FolderOpenIcon,
@@ -69,6 +70,7 @@ import {
 import { ApiRequestError, executeRequest } from './services/httpClient'
 import { runAnalysis, type AnalysisMode } from './services/analysisService'
 import { fetchAuthSession, logout, type AuthSession } from './services/authService'
+import { downloadAssessment, getAssessmentDownloadErrorKey } from './services/harvesterService'
 
 type MenuKey = 'harvester' | 'analyzer' | 'reports' | 'configurations'
 type ColorScheme = 'system' | 'light' | 'dark'
@@ -433,6 +435,8 @@ function App() {
   const [assessmentTree, setAssessmentTree] = useState<TreeViewDataItem[]>([])
   const [isLoadingAssessmentTree, setIsLoadingAssessmentTree] = useState(false)
   const [assessmentTreeError, setAssessmentTreeError] = useState<string | null>(null)
+  const [isDownloadingAssessment, setIsDownloadingAssessment] = useState(false)
+  const [assessmentDownloadError, setAssessmentDownloadError] = useState<string | null>(null)
   const [isCollectionInProgress, setIsCollectionInProgress] = useState(false)
   const [isCollectionStatusPolling, setIsCollectionStatusPolling] = useState(false)
   const [hasCollectionStarted, setHasCollectionStarted] = useState(false)
@@ -457,6 +461,14 @@ function App() {
   const [, setRunResponse] = useState<ApiResponseState>(initialResponseState)
 
   const mastheadLogo = dashboardLogo
+  const hasAssessmentContent = assessmentTree.some(function hasFiles(node): boolean {
+    return node.children === undefined || node.children.some(hasFiles)
+  })
+  const isAssessmentDownloadDisabled = isCollectionInProgress
+    || collectResponse.pending
+    || isDownloadingAssessment
+    || cleanupAssessmentResponse.pending
+    || !hasAssessmentContent
   const collectionCompleted = hasCollectionSucceeded && !isCollectionInProgress && !collectResponse.error
   const analysisCompleted = hasAnalyzerStarted
     && !isAnalyzerInProgress
@@ -476,6 +488,46 @@ function App() {
     setCollectionProgress(0)
   })
   useAutoDismissMessage(analyzerCompletionMessage, () => setAnalyzerCompletionMessage(null))
+
+  async function handleDownloadAssessment() {
+    if (isAssessmentDownloadDisabled) {
+      return
+    }
+    setIsDownloadingAssessment(true)
+    setAssessmentDownloadError(null)
+    try {
+      const archive = await downloadAssessment()
+      const url = URL.createObjectURL(archive.blob)
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = archive.filename
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    } catch (error) {
+      console.error('Error downloading assessment:', error)
+      const errorKey = getAssessmentDownloadErrorKey(error)
+      if (errorKey === 'harvester.downloadCollectionRunning') {
+        setHasCollectionStarted(true)
+        setHasCollectionSucceeded(false)
+        setCollectionCompletionMessage(null)
+        setCollectionProgress(0)
+        setIsCollectionInProgress(true)
+        setIsCollectionStatusPolling(true)
+      } else if (errorKey === 'harvester.downloadNotFound' || errorKey === 'harvester.downloadEmpty') {
+        setAssessmentTree([])
+      }
+      setAssessmentDownloadError(
+        t(errorKey ?? 'harvester.downloadError'),
+      )
+    } finally {
+      setIsDownloadingAssessment(false)
+    }
+  }
 
   useEffect(() => {
     if (__DEVELOPMENT_MODE__) {
@@ -736,6 +788,9 @@ function App() {
           setHasCollectionSucceeded(true)
           setCollectResponse((previousState) => ({ ...previousState, pending: false }))
           setCollectionCompletionMessage('harvester.collectionCompletedContinue')
+          setAssessmentDownloadError((previous) =>
+            previous === t('harvester.downloadCollectionRunning') ? null : previous,
+          )
           void loadNamespaces()
           void loadAnalyzerNamespaces()
           return
@@ -764,7 +819,7 @@ function App() {
   }, [isCollectionStatusPolling])
 
   useEffect(() => {
-    if (!isAssessmentFilesModalOpen) {
+    if (activeMenu !== 'harvester' && !isAssessmentFilesModalOpen) {
       return
     }
 
@@ -791,8 +846,11 @@ function App() {
         console.error('Error loading assessment tree:', error)
 
         if (isActive) {
+          setAssessmentTree([])
           setAssessmentTreeError(
-            error instanceof Error ? error.message : t('harvester.couldNotLoadAssessmentFiles'),
+            error instanceof ApiRequestError && error.statusCode === 404
+              ? null
+              : error instanceof Error ? error.message : t('harvester.couldNotLoadAssessmentFiles'),
           )
         }
       } finally {
@@ -811,7 +869,7 @@ function App() {
         window.clearTimeout(pollingTimeout)
       }
     }
-  }, [isAssessmentFilesModalOpen])
+  }, [activeMenu, isAssessmentFilesModalOpen])
 
   useEffect(() => {
     if (!isPredictiveStatusPolling || !predictiveExecutionId) {
@@ -1058,6 +1116,8 @@ function App() {
         payload: result.payload,
         error: null,
       })
+      setAssessmentTree([])
+      setAssessmentDownloadError(null)
     } catch (error) {
       setCleanupAssessmentResponse({
         pending: false,
@@ -1406,7 +1466,10 @@ function App() {
                       <Button
                         variant="secondary"
                         icon={<FolderOpenIcon />}
-                        onClick={() => setIsAssessmentFilesModalOpen(true)}
+                        onClick={() => {
+                          setAssessmentDownloadError(null)
+                          setIsAssessmentFilesModalOpen(true)
+                        }}
                       >
                         {t('harvester.viewFiles')}
                       </Button>
@@ -1479,22 +1542,32 @@ function App() {
                   ) : null}
                   <div className="collect-run-actions">
                     <Button
-                      type="button"
-                      variant="danger"
-                      icon={<TrashIcon />}
-                      onClick={() => setIsDeleteAssessmentModalOpen(true)}
-                      isDisabled={isCollectionInProgress || cleanupAssessmentResponse.pending}
-                    >
-                      {cleanupAssessmentResponse.pending ? <Spinner size="md" /> : t('harvester.deleteAll')}
-                    </Button>
-                    <Button
                       type="submit"
                       className="collect-run-button"
                       isDisabled={isCollectionInProgress || collectResponse.pending || selectedNamespaces.length === 0}
                     >
                       {collectResponse.pending ? <Spinner size="md" /> : t('common.run')}
                     </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      icon={<TrashIcon />}
+                      onClick={() => setIsDeleteAssessmentModalOpen(true)}
+                      isDisabled={isCollectionInProgress || cleanupAssessmentResponse.pending || isDownloadingAssessment}
+                    >
+                      {cleanupAssessmentResponse.pending ? <Spinner size="md" /> : t('harvester.deleteAll')}
+                    </Button>
                   </div>
+                  {assessmentDownloadError && !isAssessmentFilesModalOpen ? (
+                    <Alert isInline variant="danger" title={t('harvester.downloadError')}>
+                      {assessmentDownloadError}
+                    </Alert>
+                  ) : null}
+                  {assessmentTreeError && !isAssessmentFilesModalOpen ? (
+                    <Alert isInline variant="warning" title={t('harvester.couldNotLoadAssessmentFiles')}>
+                      {assessmentTreeError}
+                    </Alert>
+                  ) : null}
                   {hasCollectionStarted ? (
                     <div className="collection-progress" aria-live="polite">
                       <Progress
@@ -1559,6 +1632,11 @@ function App() {
               {assessmentTreeError ? (
                 <p className="modal-feedback-message is-warning">{t('harvester.couldNotUpdateFileList', { error: assessmentTreeError })}</p>
               ) : null}
+              {assessmentDownloadError ? (
+                <Alert isInline variant="danger" title={t('harvester.downloadError')}>
+                  {assessmentDownloadError}
+                </Alert>
+              ) : null}
               {assessmentTree.length > 0 ? (
                 <div className="assessment-tree-container">
                   <TreeView
@@ -1573,6 +1651,20 @@ function App() {
                 <EmptyListState title={t('harvester.noAssessmentFiles')} icon={<FolderOpenIcon />} />
               ) : null}
             </ModalBody>
+            <ModalFooter className="assessment-files-modal-footer">
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<DownloadIcon />}
+                onClick={handleDownloadAssessment}
+                isLoading={isDownloadingAssessment}
+                isDisabled={isAssessmentDownloadDisabled}
+                aria-busy={isDownloadingAssessment}
+                className="transition-all duration-200"
+              >
+                {t('harvester.downloadDump')}
+              </Button>
+            </ModalFooter>
           </Modal>
 
         </>
