@@ -29,6 +29,8 @@
 
 The KubeOptix Dashboard is the web interface for the ShiftWise AI assessment workflow. It coordinates the Harvester, Analyzer, Core AI, Configurations, and Reporter services through server-side proxy routes; the browser does not call those services directly.
 
+The language selector in the top bar updates the entire dashboard and saves the language in the global system settings. The saved language is loaded on startup. If saving fails, the dashboard restores the previous language and displays an error. Before the first setup is saved, the selector sets the language for the setup form without creating a settings record.
+
 ## Key Features
 
 - Configure platform settings, language, analysis providers, and a supported logo.

@@ -57,6 +57,7 @@ export type TranslationDictionary = {
   'language.title': string
   'language.switcherLabel': string
   'language.current': string
+  'language.couldNotSave': string
   'workflow.progress': string
   'workflow.collectData': string
   'workflow.collectHint': string

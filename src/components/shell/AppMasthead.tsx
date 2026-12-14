@@ -33,7 +33,7 @@ import {
   SunIcon,
   UserIcon,
 } from '@patternfly/react-icons'
-import { useI18n, type TranslationKey } from '../../i18n'
+import { isValidLanguage, useI18n, type TranslationKey } from '../../i18n'
 import type { Language } from '../../services/settingsService'
 import type { AuthSession } from '../../services/authService'
 import type { ColorScheme } from '../../theme/colorScheme'
@@ -55,13 +55,15 @@ export interface AppMastheadProps {
   logoSrc: string
   authSession: AuthSession | null
   isUserMenuDisabled: boolean
+  isLanguageSelectorDisabled: boolean
+  onLanguageChange: (language: Language) => void
   colorScheme: ColorScheme
   onColorSchemeChange: (colorScheme: ColorScheme) => void
   onLogout: () => void
 }
 
-function LanguageSelector() {
-  const { t, language, setLanguage } = useI18n()
+function LanguageSelector({ isDisabled, onChange }: { isDisabled: boolean; onChange: (value: Language) => void }) {
+  const { t, language } = useI18n()
   const [isOpen, setIsOpen] = useState(false)
   const current = LANGUAGE_OPTIONS.find((option) => option.value === language) ?? LANGUAGE_OPTIONS[0]
   const currentLabel = t(current.labelKey)
@@ -72,8 +74,8 @@ function LanguageSelector() {
       selected={language}
       onOpenChange={setIsOpen}
       onSelect={(_event, value) => {
-        if (typeof value === 'string') {
-          setLanguage(value)
+        if (isValidLanguage(value)) {
+          onChange(value)
         }
         setIsOpen(false)
       }}
@@ -83,6 +85,7 @@ function LanguageSelector() {
           ref={toggleRef}
           variant="plainText"
           icon={<GlobeIcon />}
+          isDisabled={isDisabled}
           isExpanded={isOpen}
           onClick={() => setIsOpen((previousValue) => !previousValue)}
           aria-label={`${t('language.switcherLabel')}. ${t('language.current', { language: currentLabel })}`}
@@ -187,6 +190,8 @@ export function AppMasthead({
   logoSrc,
   authSession,
   isUserMenuDisabled,
+  isLanguageSelectorDisabled,
+  onLanguageChange,
   colorScheme,
   onColorSchemeChange,
   onLogout,
@@ -223,7 +228,7 @@ export function AppMasthead({
               gap={{ default: 'gapSm', md: 'gapMd' }}
             >
               <ToolbarItem>
-                <LanguageSelector />
+                <LanguageSelector isDisabled={isLanguageSelectorDisabled} onChange={onLanguageChange} />
               </ToolbarItem>
               <ToolbarItem>
                 <ThemeSwitcher colorScheme={colorScheme} onChange={onColorSchemeChange} />
