@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -146,59 +146,11 @@ function reserve(source) {
   output({ version: tag.slice(1), tag, source, commit: run(['git', 'rev-parse', 'HEAD']) })
 }
 
-function updateOperator(version, digest, directory) {
+export function updateOperator(version, digest, directory) {
   versionTuple(version)
   if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error('Invalid registry digest')
-  const reference = `${IMAGE}:${version}@${digest}`
-  const root = resolve(directory)
-  const branch = `fix/dashboard-${version}`
-  const remoteBranches = run(['git', 'ls-remote', '--heads', 'origin', branch], root)
-  if (remoteBranches) {
-    run(['git', 'fetch', 'origin', branch], root)
-    run(['git', 'checkout', '--detach', 'FETCH_HEAD'], root)
-  }
-
-  const settingsPath = resolve(root, 'internal/operands/settings.go')
-  const before = readFileSync(settingsPath, 'utf8')
-  const after = replaceDashboardImage(before, reference)
-  if (after !== before) {
-    writeFileSync(settingsPath, after)
-    run(['gofmt', '-w', settingsPath])
-  }
-
-  const probe = resolve(root, 'internal/operands/ci_dashboard_release_test.go')
-  if (existsSync(probe)) throw new Error('Refusing to overwrite an existing Operator test')
-  writeFileSync(probe, 'package operands\nimport "testing"\nfunc TestCIDashboardRelease(t *testing.T) {\n' +
-    `if got := FromCR(newShiftWise()).DashboardImage; got != "${reference}" {\n` +
-    't.Fatalf("unexpected Dashboard image: %s", got)\n}\n}\n')
-  try {
-    run(['go', 'test', './internal/operands'], root)
-  } finally {
-    unlinkSync(probe)
-  }
-
-  const changed = run(['git', 'diff', '--name-only'], root).split('\n').filter(Boolean)
-  if (changed.length && (changed.length !== 1 || changed[0] !== 'internal/operands/settings.go')) {
-    throw new Error('Unexpected Operator changes')
-  }
-  if (changed.length) {
-    run(['git', 'checkout', '-B', branch], root)
-    run(['git', 'add', 'internal/operands/settings.go'], root)
-    run(['git', 'commit', '-m', `fix: pin Dashboard to ${version}`], root)
-    run(['git', 'push', 'origin', `HEAD:refs/heads/${branch}`], root)
-  } else if (!remoteBranches) {
-    return
-  }
-
-  const existing = api(`repos/${OPERATOR}/pulls?state=open&head=ShiftWise-AI:${branch}&base=main`)
-  if (existing.length === 0) {
-    api(`repos/${OPERATOR}/pulls`, 'POST', {
-      title: `fix: update Dashboard to ${version}`,
-      head: branch,
-      base: 'main',
-      body: `Published and verified image: \`${reference}\`.\n\nOnly the Dashboard default changes; Operator and other component versions remain unchanged.`,
-    })
-  }
+  run(['python3', 'hack/update-components.py', '--component', 'dashboard',
+    '--version', version, '--digest', digest], resolve(directory))
 }
 
 function option(name) {
