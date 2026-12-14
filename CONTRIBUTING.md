@@ -16,7 +16,7 @@ After a valid merge to `main`, release automation reserves or resumes a patch ve
 
 Only the current, highest release updates `latest` and calls the Operator's shared updater. All services contribute to `fix/components` → `main`; concurrent writes retry without force-push and existing image pins are retained. Merge the Operator updater into `main` **before** enabling the service changes. Resume failures using `workflow_dispatch` with the original full merge SHA.
 
-There is no environment approval for publication; human approval belongs to the Operator PR. `pedroarraes` may approve other authors' PRs on either branch, but cannot approve his own PRs or bypass required checks. The bot never approves or merges the shared PR, nor closes existing individual update PRs. Cluster delivery is separate and may follow an automatic OLM subscription.
+`pedroarraes` reviews and merges PRs manually on `develop` and `main`, including his own, once the required checks pass and the branch is up to date. No separate approval, check bypass, or publication environment approval is used. The bot never approves or merges the shared PR, nor closes existing individual update PRs. Cluster delivery is separate and may follow an automatic OLM subscription.
 
 ## Commands
 
