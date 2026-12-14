@@ -1,30 +1,59 @@
 # KubeOptix Dashboard
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch workflow and contribution process.
+> **One-line elevator pitch:** Operate KubeOptix collection and assessment workflows, and review, edit, and version their reports through a React web interface.
 
-React + TypeScript web dashboard for operating the ShiftWise AI / KubeOptix assessment workflow. The interface coordinates data collection, analysis, report editing, document versioning, and system configuration with PatternFly.
+[![CI](https://img.shields.io/github/actions/workflow/status/ShiftWise-AI/kubeoptix-dashboard/publish-quay.yml?branch=main&style=flat-square)](https://github.com/ShiftWise-AI/kubeoptix-dashboard/actions)
+[![Release](https://img.shields.io/github/v/release/ShiftWise-AI/kubeoptix-dashboard?style=flat-square)](https://github.com/ShiftWise-AI/kubeoptix-dashboard/releases)
+[![License](https://img.shields.io/github/license/ShiftWise-AI/kubeoptix-dashboard?style=flat-square)](LICENSE)
+![React 19](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
 
-## Workflow overview
+**Project status:** Active development.
 
-The main workflow is sequential:
+---
 
-1. Configuration: creates the single system configuration record, sets the language and default extraction method, configures model and API-key fields, and optionally uploads a PNG, JPEG, WEBP, or SVG logo (maximum 2 MB). The rest of the operational workflow remains unavailable until this record exists.
-2. Harvester: selects namespaces, starts assessment collection, monitors progress, inspects the collected tree, downloads the assessment ZIP, and removes data when needed.
-3. Analyzer: selects namespaces and runs generative (LLM) or predictive (machine learning) analysis. Long-running jobs are polled until completion.
-4. Reports: reviews generated Markdown reports, edits content, views or downloads Markdown, and saves document versions with metadata.
+## Table of Contents
 
-The reports screen also manages author and customer lists. A document can have multiple authors and customers; each author/customer combination is represented as a document record while a single report remains visible in the list. Saved reports are marked with their version, while drafts remain unsaved.
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Architecture & Ecosystem Role](#architecture--ecosystem-role)
+- [Prerequisites](#prerequisites)
+- [Quick Start](#quick-start)
+- [Configuration](#configuration)
+- [Usage & Examples](#usage--examples)
+- [Development & Testing](#development--testing)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
 
-The Light and Dark interfaces use the corporate PatternFly overrides in
-`src/styles/shiftwise-pf6-overrides.css`, imported after the PatternFly base styles.
-Controls use 6px corners and cards/modals use 8px corners. Connected workflow
-steps distinguish completed and active stages; namespace tables scroll within
-320px while the main page owns the operational scroll. System settings use a
-responsive two-column form, with a single-column layout on smaller screens.
+## Overview
 
-When a document is saved, the dashboard writes the edited Markdown to the reporter service, creates document/version records in the configuration service, and removes the raw file from the AI report repository. The saved document remains visible in the configuration database. It can also be exported as PDF; the dashboard rehydrates the file before requesting the reporter PDF endpoint when the source is no longer available on disk.
+The KubeOptix Dashboard is the web interface for the ShiftWise AI assessment workflow. It coordinates the Harvester, Analyzer, Core AI, Configurations, and Reporter services through server-side proxy routes; the browser does not call those services directly.
 
-## Backend services and proxy routes
+## Key Features
+
+- Configure platform settings, language, analysis providers, and a supported logo.
+- Collect cluster artifacts and monitor collection progress.
+- Run LLM-assisted or local statistical analysis workflows.
+- Review and edit Markdown reports, export them, and manage document versions.
+- Protect the OpenShift deployment with the cluster OAuth proxy.
+
+## Architecture & Ecosystem Role
+
+The development proxy is provided by Vite; the production image runs `server.mjs`, which serves the built frontend and proxies service APIs. The OpenShift chart places the OAuth proxy in front of the dashboard.
+
+```mermaid
+flowchart LR
+    Browser[Browser] --> Dashboard[React Dashboard]
+    Dashboard --> Proxy[Vite dev proxy or server.mjs]
+    Proxy --> Harvester[Harvester API]
+    Proxy --> Analyzer[Analyzer API]
+    Proxy --> CoreAI[Core AI API]
+    Proxy --> Settings[Configurations API]
+    Proxy --> Reporter[Reporter API]
+    OAuth[OpenShift OAuth Proxy] --> Dashboard
+```
+
+### Backend services and proxy routes
 
 The browser calls only the dashboard's local routes. During development, Vite proxies these requests. In production, `server.mjs` runs the same proxy at runtime:
 
@@ -49,7 +78,7 @@ deletion, or when the assessment tree has no files. A `409` starts polling
 assessment messages. Download failures allow retries, while invalid-path incidents
 show a generic technical message and are logged to the browser console.
 
-## Technology stack
+### Technology stack
 
 - React 19
 - TypeScript in strict mode
@@ -59,7 +88,9 @@ show a generic technical message and are logged to the browser console.
 - Node.js server for production and API proxying
 - Deployment support with Podman, Helm, and OpenShift
 
-## Project structure
+Node.js 24 is used by CI. `package.json` does not declare a separate minimum runtime version.
+
+### Project structure
 
 ```text
 .
@@ -85,12 +116,12 @@ show a generic technical message and are logged to the browser console.
 
 ## Prerequisites
 
-- Node.js 20+ (or a version compatible with the project)
+- Node.js 24 (the runtime version used by CI).
 - npm
 - Podman for container builds
 - Helm and oc for OpenShift deployment
 
-## Local development
+## Quick Start
 
 Install dependencies:
 
@@ -162,18 +193,18 @@ Requests use the real cluster data: collection, analysis, saving and deletion
 affect the cluster. The local development server bypasses dashboard OAuth;
 keep it bound to loopback.
 
-## Environment configuration
+## Configuration
 
 ### Development variables
 
-The expected values are in `.env.development`:
+Set service URLs in `.env.development` for a local development environment. The following illustrates the variables without binding the documentation to a particular cluster domain:
 
 ```env
 ENV=development
-HARVESTER_API_URL=https://harvester-shiftwise-ai.apps-crc.testing
-ANALYZER_API_URL=https://analyzer-shiftwise-ai.apps-crc.testing
-REPORTER_API_URL=https://reporter-shiftwise-ai.apps-crc.testing
-CORE_AI_API_URL=https://core-ai-api-shiftwise-ai.apps-crc.testing
+HARVESTER_API_URL=https://harvester-api.<cluster-domain>
+ANALYZER_API_URL=https://analyzer-api.<cluster-domain>
+REPORTER_API_URL=https://reporter-api.<cluster-domain>
+CORE_AI_API_URL=https://core-ai-api.<cluster-domain>
 SETTINGS_API_URL=http://localhost:8000
 TZ=UTC-3
 ```
@@ -200,7 +231,39 @@ that all of these Services already exist in the namespace.
 
 In the production server, `HARVESTER_API_URL` and `ANALYZER_API_URL` must be present because `server.mjs` constructs these URLs at startup. The other upstream URLs have container-friendly defaults, but defining all five explicitly is recommended.
 
-## Production execution
+## Usage & Examples
+
+### End-to-end workflow
+
+The main workflow is sequential:
+
+1. **Configuration:** create the single system-settings record, select the language and default extraction method, configure model/provider settings, and optionally upload a PNG, JPEG, WebP, or SVG logo (maximum 2 MB). Other operational workflows remain unavailable until this record exists.
+2. **Collection:** select namespaces, start a Harvester collection, monitor progress, inspect collected files, download the assessment archive, or remove collected data.
+3. **Analysis:** select namespaces and run generative (LLM-assisted) or predictive (Core AI) analysis. Long-running jobs are polled until completion.
+4. **Reports:** review and edit Markdown, preview or download it, and save document versions with metadata.
+
+The reports screen also manages author and customer lists. A document can have multiple authors and customers; each author/customer combination is represented as a document record while a single report remains visible in the list. Saved reports are marked with their version, while drafts remain unsaved.
+
+When a document is saved, the Dashboard sends the edited Markdown to Reporter, creates document/version records in Configurations, and removes the raw file from the AI report repository. The saved document remains visible in the configuration database. PDF export rehydrates the file before requesting the Reporter PDF endpoint when the source is no longer available on disk.
+
+The Light and Dark interfaces use the corporate PatternFly overrides in
+`src/styles/shiftwise-pf6-overrides.css`, imported after the PatternFly base styles.
+Controls use 6px corners and cards/modals use 8px corners. Connected workflow
+steps distinguish completed and active stages; namespace tables scroll within
+320px while the main page owns the operational scroll. System settings use a
+responsive two-column form, with a single-column layout on smaller screens.
+
+## Development & Testing
+
+Run the frontend checks before submitting changes:
+
+```bash
+npm run lint
+npm run test
+npm run build
+```
+
+### Production execution
 
 The production server is implemented in `server.mjs`, serves the frontend from `dist/`, proxies APIs at runtime, and listens on `0.0.0.0:8080`. It exposes `/healthz`, returning `{ "status": "ok" }`, for readiness and liveness probes.
 
@@ -218,7 +281,7 @@ npm run start
 
 The server does not load `.env` files by itself. Provide values at runtime through the shell, an environment manager, or an OpenShift/container `ConfigMap`.
 
-## Container image
+### Container image
 
 Build the container image:
 
@@ -234,7 +297,7 @@ podman run --env-file .env -p 8080:8080 kubeoptix-dashboard
 
 The image uses a two-stage UBI 10 build, runs the application as the non-root `kubeoptix` user, exposes port `8080`, and uses a read-only filesystem in the OpenShift workload.
 
-## OpenShift deployment
+### OpenShift deployment
 
 The project includes a Helm chart in `helm/kubeoptix-dashboard` that creates:
 
@@ -319,11 +382,7 @@ oc get route kubeoptix-dashboard -n shiftwise-ai \
   -o jsonpath='https://{.spec.host}{"\n"}'
 ```
 
-## License
-
-This project is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full license text.
-
-## Validation
+### Validation
 
 Run the automated checks:
 
@@ -341,3 +400,15 @@ oc get pods -n shiftwise-ai -l app.kubernetes.io/name=kubeoptix-dashboard
 oc get route kubeoptix-dashboard -n shiftwise-ai \
   -o jsonpath='https://{.spec.host}{"\n"}'
 ```
+
+## Contributing
+
+Contributions are welcome. Read the repository's [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a pull request.
+
+## Security
+
+The OpenShift deployment uses OAuth proxy authentication. Do not expose the local OpenShift development server beyond loopback: it bypasses dashboard OAuth and actions use real cluster data. Do not commit credentials or tokens. Do not report vulnerabilities through public issues; contact project maintainers through a private channel.
+
+## License
+
+This project is licensed under the [Apache License 2.0](LICENSE).
