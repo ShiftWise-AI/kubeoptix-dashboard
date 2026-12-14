@@ -31,7 +31,8 @@ export function allowedPR(pr, repository = REPOSITORY) {
     headRepository.id !== undefined && headRepository.id === baseRepository.id
   if (!local) return false
   if (base.ref === 'develop') return /^(feature|fix)\/\S+$/.test(head.ref ?? '')
-  if (base.ref === 'main') return head.ref === 'develop' || /^fix\/\S+$/.test(head.ref ?? '')
+  if (base.ref === 'main') return head.ref === 'develop' ||
+    /^fix\/\S+$/.test(head.ref ?? '') || /^copilot\/fix-\S+$/.test(head.ref ?? '')
   return false
 }
 
