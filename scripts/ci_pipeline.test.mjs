@@ -1,13 +1,49 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   allowedPR,
   nextVersion,
   replaceDashboardImage,
   replacePackageLockVersion,
   replacePackageVersion,
+  updateOperator,
 } from './ci_pipeline.mjs'
 
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }))
+afterEach(() => vi.resetAllMocks())
+
 describe('release pipeline helpers', () => {
+  it('delegates grouped image updates and does not hide updater failures', () => {
+    const digest = 'sha256:' + 'a'.repeat(64)
+    vi.mocked(execFileSync).mockReturnValue('')
+    updateOperator('1.0.6', digest, 'operator')
+    expect(execFileSync).toHaveBeenCalledWith('python3', [
+      'hack/update-components.py', '--component', 'dashboard',
+      '--version', '1.0.6', '--digest', digest,
+    ], { cwd: resolve('operator'), encoding: 'utf8', input: undefined })
+    vi.mocked(execFileSync).mockImplementation(() => { throw new Error('Updater failed') })
+    expect(() => updateOperator('1.0.6', digest, 'operator')).toThrow('Updater failed')
+    vi.mocked(execFileSync).mockClear()
+    expect(() => updateOperator('1.0.6', 'latest', 'operator')).toThrow('Invalid registry digest')
+    expect(execFileSync).not.toHaveBeenCalled()
+  })
+
+  it('runs governance once and skips only the redundant main validation build', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/publish-quay.yml', import.meta.url), 'utf8')
+    expect(workflow).not.toContain('branch-flow:')
+    expect(workflow).toContain('needs: [validate]')
+    for (const name of ['Build validation image', 'Require non-root runtime', 'Scan validation image']) {
+      expect(workflow).toContain(
+        `- name: ${name}\n        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'`,
+      )
+    }
+    expect(workflow).toContain('Scan exact release image')
+    const governance = readFileSync(new URL('../.github/workflows/branch-limits.yml', import.meta.url), 'utf8')
+    expect(governance).toContain('  pull_request:')
+  })
+
   it('allows only same-repository branches in the approved PR flow', () => {
     const makePR = (base, head, fork = false) => ({
       base: { ref: base, repo: { full_name: 'ShiftWise-AI/kubeoptix-dashboard', id: 1 } },
