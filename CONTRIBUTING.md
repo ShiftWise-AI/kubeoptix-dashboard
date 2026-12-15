@@ -16,7 +16,7 @@ Open same-repository `feature/*` or `fix/*` PRs to `develop`, then promote to `m
 
 After a valid merge to `main`, release automation reserves or resumes a patch version, tests the versioned source, and publishes the scanned immutable image to Quay. The redundant validation-image build is skipped on `main`, not the release-image checks.
 
-Only the current, highest release updates `latest` and calls the Operator's shared updater. All services contribute to `fix/components` → `main`; concurrent writes retry without force-push and existing image pins are retained. Merge the Operator updater into `main` **before** enabling the service changes. Resume failures using `workflow_dispatch` with the original full merge SHA.
+Only the current, highest release updates `latest` and calls the Operator's shared updater. All services contribute to `feature/components` → Operator `develop`; concurrent writes retry without force-push and existing image pins are retained. After merging that PR into `develop`, promote the Operator changes to `main` with a separate manual PR. Merge the Operator updater into `develop` **before** enabling the service changes. Resume failures using `workflow_dispatch` with the original full merge SHA.
 
 The `quay-release` environment requires `QUAY_USERNAME`, `QUAY_PASSWORD`, and an `OPERATOR_TOKEN` with access to `ShiftWise-AI/kubeoptix-operator`. For a fine-grained personal access token, grant **Contents: read and write** and **Pull requests: read and write**, and obtain any required organization approval. Rotate or reauthorize the secret if the release credential check fails.
 
