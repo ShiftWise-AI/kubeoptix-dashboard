@@ -60,6 +60,7 @@ import { ApiRequestError, executeRequest } from './services/httpClient'
 import { runAnalysis, type AnalysisMode } from './services/analysisService'
 import { fetchAuthSession, logout, type AuthSession } from './services/authService'
 import { downloadAssessment, getAssessmentDownloadErrorKey } from './services/harvesterService'
+import { isAssessmentFilesAccessDisabled } from './assessmentFilesState'
 import { formatUiMessage, hasMessageKey, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { useColorScheme } from './theme/colorScheme'
 import { AppMasthead } from './components/shell/AppMasthead'
@@ -469,6 +470,10 @@ function App() {
     || isDownloadingAssessment
     || cleanupAssessmentResponse.pending
     || !hasAssessmentContent
+  const isAssessmentFilesDisabled = isAssessmentFilesAccessDisabled(
+    isCollectionInProgress,
+    collectResponse.pending,
+  )
   const collectionCompleted = hasCollectionSucceeded && !isCollectionInProgress && !collectResponse.error
   const analysisCompleted = hasAnalyzerStarted
     && !isAnalyzerInProgress
@@ -819,6 +824,10 @@ function App() {
   }, [isCollectionStatusPolling])
 
   useEffect(() => {
+    if (isAssessmentFilesDisabled) {
+      return
+    }
+
     if (activeMenu !== 'harvester' && !isAssessmentFilesModalOpen) {
       return
     }
@@ -866,7 +875,7 @@ function App() {
         window.clearTimeout(pollingTimeout)
       }
     }
-  }, [activeMenu, isAssessmentFilesModalOpen])
+  }, [activeMenu, isAssessmentFilesModalOpen, isAssessmentFilesDisabled])
 
   useEffect(() => {
     if (!isPredictiveStatusPolling || !predictiveExecutionId) {
@@ -1315,7 +1324,11 @@ function App() {
                     <Button
                       variant="secondary"
                       icon={<FolderOpenIcon />}
+                      isDisabled={isAssessmentFilesDisabled}
                       onClick={() => {
+                        if (isAssessmentFilesDisabled) {
+                          return
+                        }
                         setAssessmentDownloadError(null)
                         setIsAssessmentFilesModalOpen(true)
                       }}
