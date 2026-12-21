@@ -231,7 +231,17 @@ body {
 
 .analysis-method-icon {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(2.25rem, 4.5vw, 3.25rem);
+  height: clamp(2.25rem, 4.5vw, 3.25rem);
+  flex: 0 0 clamp(2.25rem, 4.5vw, 3.25rem);
   color: var(--pf-t--global--icon--color--brand--default);
+}
+
+.analysis-method-icon > svg {
+  width: 100%;
+  height: 100%;
 }
 
 .analysis-method-description {
