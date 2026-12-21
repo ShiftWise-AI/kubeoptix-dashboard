@@ -2,5 +2,6 @@
 
 ## Unreleased
 
-Record user-facing changes for the next release here under the relevant
-`Added`, `Changed`, `Fixed`, or `Security` category.
+### Changed
+
+- Enlarged the Machine Learning and LLM icons in the Analyzer analysis-method cards while preserving their proportions and responsive layout.
