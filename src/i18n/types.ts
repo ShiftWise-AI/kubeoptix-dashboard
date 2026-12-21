@@ -180,6 +180,38 @@ export type TranslationDictionary = {
   'settings.cursorModel': string
   'settings.llmApiKey': string
   'settings.llmModel': string
+  'settings.llmProvider': string
+  'settings.providerOpenAi': string
+  'settings.providerGemini': string
+  'settings.providerAnthropic': string
+  'settings.providerXai': string
+  'settings.externalProviderWarning': string
+  'settings.credentialStatus': string
+  'settings.credentialConfigured': string
+  'settings.credentialMissing': string
+  'settings.credentialConfiguredPlaceholder': string
+  'settings.credentialRequiredPlaceholder': string
+  'settings.credentialWillBeReplaced': string
+  'settings.credentialWillBeCleared': string
+  'settings.credentialClear': string
+  'settings.modelDiscover': string
+  'settings.modelDiscoveredSelect': string
+  'settings.modelSelectPlaceholder': string
+  'settings.modelManualPlaceholder': string
+  'settings.modelManualHelp': string
+  'settings.modelDiscoveryTitle': string
+  'settings.modelDiscoveryFailed': string
+  'settings.modelDiscoveryEmpty': string
+  'settings.validateConnection': string
+  'settings.validationTitle': string
+  'settings.validationSuccess': string
+  'settings.validationFailed': string
+  'settings.validationMissingModel': string
+  'settings.validationAuthentication': string
+  'settings.validationUnsupportedModel': string
+  'settings.validationQuota': string
+  'settings.validationNetwork': string
+  'settings.validationTimeout': string
   'settings.defaultExtractionMethod': string
   'settings.status': string
   'settings.statusActive': string

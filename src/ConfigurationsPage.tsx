@@ -41,22 +41,25 @@ import {
 import {
   createSystemSettings,
   deleteSystemLogo,
+  discoverLlmModels,
   fetchSystemLogoUrl,
+  getActiveAiProvider,
   updateSystemSettings,
   uploadSystemLogo,
+  validateLlmConnection,
   validateLogoFile,
-  type ExtractionMethod,
+  type AiProvider,
+  type CredentialAction,
   type Language,
+  type LlmModelOption,
   type SettingsStatus,
   type SystemSettings,
   type SystemSettingsInput,
 } from './services/settingsService'
 import {
   BanIcon,
-  BrainIcon,
   CheckCircleIcon,
   CogIcon,
-  CpuIcon,
   PencilAltIcon,
   UploadIcon,
 } from '@patternfly/react-icons'
@@ -83,9 +86,11 @@ const STATUS_OPTION_KEYS: { value: SettingsStatus; labelKey: TranslationKey }[] 
   { value: 'inactive', labelKey: 'settings.statusInactive' },
 ]
 
-const EXTRACTION_METHOD_OPTION_KEYS: { value: ExtractionMethod; labelKey: TranslationKey }[] = [
-  { value: 'ml', labelKey: 'settings.extractionMl' },
-  { value: 'llm', labelKey: 'settings.extractionLlm' },
+const AI_PROVIDER_OPTION_KEYS: { value: AiProvider; labelKey: TranslationKey }[] = [
+  { value: 'openai', labelKey: 'settings.providerOpenAi' },
+  { value: 'gemini', labelKey: 'settings.providerGemini' },
+  { value: 'anthropic', labelKey: 'settings.providerAnthropic' },
+  { value: 'xai', labelKey: 'settings.providerXai' },
 ]
 
 function createEmptyFormState(language: Language): SystemSettingsInput {
@@ -95,6 +100,7 @@ function createEmptyFormState(language: Language): SystemSettingsInput {
     cursorModel: '',
     llmApiKey: '',
     llmModel: '',
+    llmProvider: 'openai',
     status: 'active',
     defaultExtractionMethod: 'ml',
   }
@@ -103,10 +109,11 @@ function createEmptyFormState(language: Language): SystemSettingsInput {
 function toFormState(settings: SystemSettings): SystemSettingsInput {
   return {
     language: settings.language,
-    cursorApiKey: settings.cursorApiKey,
+    cursorApiKey: '',
     cursorModel: settings.cursorModel,
-    llmApiKey: settings.llmApiKey,
+    llmApiKey: '',
     llmModel: settings.llmModel,
+    llmProvider: getActiveAiProvider(settings),
     status: settings.status,
     defaultExtractionMethod: settings.defaultExtractionMethod,
   }
@@ -129,10 +136,6 @@ function statusLabelKey(status: SettingsStatus): TranslationKey {
   return status === 'active' ? 'settings.statusActive' : 'settings.statusInactive'
 }
 
-function extractionLabelKey(method: ExtractionMethod): TranslationKey {
-  return method === 'ml' ? 'settings.extractionMl' : 'settings.extractionLlm'
-}
-
 function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChange, onSettingsChange }: ConfigurationsPageProps) {
   const { t, language } = useI18n()
   const { getFormattedDateTime } = useDateTimeFormatter()
@@ -140,6 +143,13 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     settings ? toFormState(settings) : createEmptyFormState(language)
   ))
   const [saveError, setSaveError] = useState<UiMessage | null>(null)
+  const [llmCredentialAction, setLlmCredentialAction] = useState<CredentialAction>('unchanged')
+  const [discoveredModels, setDiscoveredModels] = useState<LlmModelOption[]>([])
+  const [isDiscoveringModels, setIsDiscoveringModels] = useState(false)
+  const [discoveryError, setDiscoveryError] = useState<UiMessage | null>(null)
+  const [isValidatingConnection, setIsValidatingConnection] = useState(false)
+  const [validationMessage, setValidationMessage] = useState<UiMessage | null>(null)
+  const [isValidationSuccess, setIsValidationSuccess] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [storedLogoUrl, setStoredLogoUrl] = useState<string | null>(null)
   const [logoRevision, setLogoRevision] = useState(0)
@@ -257,6 +267,87 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     setFormState((previousState) => ({ ...previousState, [field]: value }))
   }
 
+  function buildProviderInput(): SystemSettingsInput {
+    const input: SystemSettingsInput = {
+      ...formState,
+      llmProvider: formState.llmProvider ?? 'openai',
+    }
+    if (llmCredentialAction === 'replace') {
+      input.llmApiKeyAction = 'replace'
+    } else if (llmCredentialAction === 'clear') {
+      input.llmApiKeyAction = 'clear'
+      input.llmApiKey = ''
+    } else {
+      delete input.llmApiKey
+      delete input.llmApiKeyAction
+    }
+    delete input.cursorApiKey
+    return input
+  }
+
+  async function handleDiscoverModels() {
+    if (!formState.llmProvider) return
+    setIsDiscoveringModels(true)
+    setDiscoveryError(null)
+
+    try {
+      const models = await discoverLlmModels(
+        formState.llmProvider,
+        llmCredentialAction === 'replace' ? formState.llmApiKey : undefined,
+      )
+      setDiscoveredModels(models)
+      if (models.length === 0) {
+        setDiscoveryError({ key: 'settings.modelDiscoveryEmpty' })
+      }
+    } catch (error) {
+      setDiscoveryError(toUiMessage(error, 'settings.modelDiscoveryFailed'))
+    } finally {
+      setIsDiscoveringModels(false)
+    }
+  }
+
+  async function handleValidateConnection() {
+    if (!formState.llmProvider || !formState.llmModel.trim()) {
+      setValidationMessage({ key: 'settings.validationMissingModel' })
+      setIsValidationSuccess(false)
+      return
+    }
+    setIsValidatingConnection(true)
+    setValidationMessage(null)
+
+    try {
+      const result = await validateLlmConnection(
+        formState.llmProvider,
+        formState.llmModel.trim(),
+        llmCredentialAction === 'replace' ? formState.llmApiKey : undefined,
+      )
+      setValidationMessage(result.valid
+        ? { key: 'settings.validationSuccess' }
+        : { key: 'settings.validationFailed' })
+      setIsValidationSuccess(result.valid)
+    } catch (error) {
+      setValidationMessage(classifyValidationError(error))
+      setIsValidationSuccess(false)
+    } finally {
+      setIsValidatingConnection(false)
+    }
+  }
+
+  function classifyValidationError(error: unknown): UiMessage {
+    if (typeof error === 'object' && error !== null && 'statusCode' in error) {
+      const statusCode = (error as { statusCode: number }).statusCode
+      if (statusCode === 401 || statusCode === 403) return { key: 'settings.validationAuthentication' }
+      if (statusCode === 404 || statusCode === 422) return { key: 'settings.validationUnsupportedModel' }
+      if (statusCode === 429) return { key: 'settings.validationQuota' }
+    }
+    if (typeof error === 'object' && error !== null && 'failureKind' in error) {
+      const failureKind = (error as { failureKind?: string }).failureKind
+      if (failureKind === 'network') return { key: 'settings.validationNetwork' }
+      if (failureKind === 'timeout') return { key: 'settings.validationTimeout' }
+    }
+    return toUiMessage(error, 'settings.validationFailed')
+  }
+
   async function handleCreateSubmit(event: FormEvent) {
     event.preventDefault()
     if (isSaving) return
@@ -264,7 +355,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     setSaveError(null)
 
     try {
-      const created = await persistPendingLogo(await createSystemSettings(formState))
+      const created = await persistPendingLogo(await createSystemSettings(buildProviderInput()))
       setFormState(toFormState(created))
       onSettingsChange(created)
     } catch (error) {
@@ -281,7 +372,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     setSaveError(null)
 
     try {
-      const updated = await persistPendingLogo(await updateSystemSettings(formState))
+      const updated = await persistPendingLogo(await updateSystemSettings(buildProviderInput()))
       setFormState(toFormState(updated))
       onSettingsChange(updated)
       setIsEditModalOpen(false)
@@ -297,6 +388,11 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
       return
     }
     setFormState(toFormState(settings))
+    setLlmCredentialAction('unchanged')
+    setDiscoveredModels([])
+    setDiscoveryError(null)
+    setValidationMessage(null)
+    setIsValidationSuccess(false)
     setSaveError(null)
     clearPendingLogo()
     setIsEditModalOpen(true)
@@ -413,45 +509,29 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
             </FormSelect>
           </FormGroup>
         </GridItem>
-        <GridItem md={12}>
-          <FormGroup label={t('settings.defaultExtractionMethod')} isRequired fieldId="settings-extraction-method">
+        <GridItem>
+          <FormGroup label={t('settings.llmProvider')} isRequired fieldId="settings-llm-provider">
             <FormSelect
-              id="settings-extraction-method"
-              value={formState.defaultExtractionMethod}
-              onChange={(_event, value) => updateFormField('defaultExtractionMethod', value as ExtractionMethod)}
+              id="settings-llm-provider"
+              value={formState.llmProvider ?? 'openai'}
+              onChange={(_event, value) => {
+                updateFormField('llmProvider', value as AiProvider)
+                setLlmCredentialAction('unchanged')
+                updateFormField('llmApiKey', '')
+                setDiscoveredModels([])
+                setDiscoveryError(null)
+                setValidationMessage(null)
+              }}
             >
-              {EXTRACTION_METHOD_OPTION_KEYS.map((option) => (
+              {AI_PROVIDER_OPTION_KEYS.map((option) => (
                 <FormSelectOption key={option.value} value={option.value} label={t(option.labelKey)} />
               ))}
             </FormSelect>
-          </FormGroup>
-        </GridItem>
-        <GridItem>
-          <FormGroup label={t('settings.cursorModel')} fieldId="settings-cursor-model">
-            <TextInput
-              id="settings-cursor-model"
-              value={formState.cursorModel}
-              onChange={(_event, value) => updateFormField('cursorModel', value)}
-            />
-          </FormGroup>
-        </GridItem>
-        <GridItem>
-          <FormGroup label={t('settings.cursorApiKey')} fieldId="settings-cursor-api-key">
-            <TextInput
-              id="settings-cursor-api-key"
-              type="password"
-              value={formState.cursorApiKey}
-              onChange={(_event, value) => updateFormField('cursorApiKey', value)}
-            />
-          </FormGroup>
-        </GridItem>
-        <GridItem>
-          <FormGroup label={t('settings.llmModel')} fieldId="settings-llm-model">
-            <TextInput
-              id="settings-llm-model"
-              value={formState.llmModel}
-              onChange={(_event, value) => updateFormField('llmModel', value)}
-            />
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>{t('settings.externalProviderWarning')}</HelperTextItem>
+              </HelperText>
+            </FormHelperText>
           </FormGroup>
         </GridItem>
         <GridItem>
@@ -459,9 +539,115 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
             <TextInput
               id="settings-llm-api-key"
               type="password"
-              value={formState.llmApiKey}
-              onChange={(_event, value) => updateFormField('llmApiKey', value)}
+              value={formState.llmApiKey ?? ''}
+              onChange={(_event, value) => {
+                setLlmCredentialAction(value ? 'replace' : 'unchanged')
+                updateFormField('llmApiKey', value)
+              }}
+              placeholder={settings?.llmApiKeyConfigured || settings?.llmCredentialConfigured
+                ? t('settings.credentialConfiguredPlaceholder')
+                : t('settings.credentialRequiredPlaceholder')}
             />
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>
+                  {llmCredentialAction === 'clear'
+                    ? t('settings.credentialWillBeCleared')
+                    : llmCredentialAction === 'replace'
+                      ? t('settings.credentialWillBeReplaced')
+                      : settings?.llmApiKeyConfigured || settings?.llmCredentialConfigured
+                        ? t('settings.credentialConfigured')
+                        : t('settings.credentialMissing')}
+                </HelperTextItem>
+              </HelperText>
+            </FormHelperText>
+            {settings && (settings.llmApiKeyConfigured || settings.llmCredentialConfigured) ? (
+              <Button
+                variant="link"
+                isInline
+                isDanger
+                type="button"
+                onClick={() => {
+                  setLlmCredentialAction('clear')
+                  updateFormField('llmApiKey', '')
+                }}
+                isDisabled={llmCredentialAction === 'clear'}
+              >
+                {t('settings.credentialClear')}
+              </Button>
+            ) : null}
+          </FormGroup>
+        </GridItem>
+        <GridItem md={12}>
+          <FormGroup label={t('settings.llmModel')} fieldId="settings-llm-model">
+            {discoveredModels.length > 0 ? (
+              <FormSelect
+                id="settings-llm-model-discovered"
+                value={formState.llmModel}
+                onChange={(_event, value) => updateFormField('llmModel', value)}
+                aria-label={t('settings.modelDiscoveredSelect')}
+              >
+                <FormSelectOption value="" label={t('settings.modelSelectPlaceholder')} />
+                {discoveredModels.map((model) => (
+                  <FormSelectOption
+                    key={model.id}
+                    value={model.id}
+                    label={model.name ? `${model.name} (${model.id})` : model.id}
+                  />
+                ))}
+              </FormSelect>
+            ) : null}
+            <TextInput
+              id="settings-llm-model"
+              value={formState.llmModel}
+              onChange={(_event, value) => updateFormField('llmModel', value)}
+              placeholder={t('settings.modelManualPlaceholder')}
+            />
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>
+                  {t('settings.modelManualHelp')}
+                </HelperTextItem>
+              </HelperText>
+            </FormHelperText>
+            <Flex gap={{ default: 'gapSm' }}>
+              <FlexItem>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void handleDiscoverModels()}
+                  isLoading={isDiscoveringModels}
+                  isDisabled={isDiscoveringModels || isValidatingConnection}
+                >
+                  {t('settings.modelDiscover')}
+                </Button>
+              </FlexItem>
+              <FlexItem>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void handleValidateConnection()}
+                  isLoading={isValidatingConnection}
+                  isDisabled={isDiscoveringModels || isValidatingConnection}
+                >
+                  {t('settings.validateConnection')}
+                </Button>
+              </FlexItem>
+            </Flex>
+            {discoveryError ? (
+              <Alert isInline variant="warning" title={t('settings.modelDiscoveryTitle')}>
+                {formatUiMessage(discoveryError, t)}
+              </Alert>
+            ) : null}
+            {validationMessage ? (
+              <Alert
+                isInline
+                variant={isValidationSuccess ? 'success' : 'danger'}
+                title={t('settings.validationTitle')}
+              >
+                {formatUiMessage(validationMessage, t)}
+              </Alert>
+            ) : null}
           </FormGroup>
         </GridItem>
         <GridItem md={12}>{renderLogoField()}</GridItem>
@@ -495,14 +681,6 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
       return <em className="settings-muted-text">{t('common.notConfigured')}</em>
     }
     return <code className={className ?? 'settings-model-value'}>{trimmed}</code>
-  }
-
-  function renderExtractionMethod(method: ExtractionMethod) {
-    return (
-      <Label color="blue" icon={method === 'ml' ? <CpuIcon /> : <BrainIcon />}>
-        {t(extractionLabelKey(method))}
-      </Label>
-    )
   }
 
   function renderStatus(status: SettingsStatus) {
@@ -549,9 +727,14 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     return (
       <>
         {renderDetailsGroup('settings-group-ai', 'settings.groupAiEngine', [
-          { term: t('settings.defaultExtractionMethod'), value: renderExtractionMethod(current.defaultExtractionMethod) },
+          { term: t('settings.llmProvider'), value: t(AI_PROVIDER_OPTION_KEYS.find((option) => option.value === getActiveAiProvider(current))?.labelKey ?? 'settings.providerOpenAi') },
           { term: t('settings.llmModel'), value: renderOptionalText(current.llmModel) },
-          { term: t('settings.cursorModel'), value: renderOptionalText(current.cursorModel) },
+          {
+            term: t('settings.credentialStatus'),
+            value: current.llmApiKeyConfigured || current.llmCredentialConfigured
+              ? t('settings.credentialConfigured')
+              : t('settings.credentialMissing'),
+          },
         ])}
         <Divider />
         {renderDetailsGroup('settings-group-identity', 'settings.groupIdentity', [
