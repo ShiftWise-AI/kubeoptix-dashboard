@@ -152,12 +152,11 @@ npm run lint      # Run oxlint
 
 During development, the browser uses local frontend routes and Vite proxies upstream services without exposing their URLs to the client.
 
-The reports list ends with a Download all (ZIP) button that calls core-ai's
-`GET /api/reports/download` and saves the ZIP as `reports.zip`. It shows a loading
-indicator while requesting the archive and displays inline notifications when a
-report is still being generated, no reports are available, or the request fails.
-The selected report's filename has icon buttons for preview and individual
-Markdown download, identified by tooltips and accessible labels.
+The reports list shows report names without file extensions and associates appendices
+and generated assets with their report. **Edit metadata** is the default view; the
+preview includes an **Edit content** action. **Download** packages the selected report
+with its associated files, while **Download all** packages all reports and associated
+files as ZIP archives through the core-ai reports API.
 The edit icon opens a separate Markdown editor with Preview and Close buttons.
 It saves changed file content every five seconds without creating document
 versions. Closing flushes pending changes; save failures keep the editor open

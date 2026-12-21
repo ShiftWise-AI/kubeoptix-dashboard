@@ -53,6 +53,33 @@ export async function fetchReportsZip(): Promise<Blob> {
   throw new ReportsDownloadError(response.status, payload)
 }
 
+export async function fetchReportZip(reportFileName: string): Promise<Blob> {
+  const response = await fetch(
+    `${CORE_AI_REPORTS_DOWNLOAD_PATH}/${encodeURIComponent(reportFileName)}`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/zip' },
+    },
+  )
+
+  if (response.status === 200) {
+    return response.blob()
+  }
+
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('kubeoptix-auth-expired'))
+  }
+
+  const text = await response.text()
+  let payload: unknown
+  try {
+    payload = JSON.parse(text) as unknown
+  } catch {
+    payload = text
+  }
+  throw new ReportsDownloadError(response.status, payload)
+}
+
 function getExecutionId(payload: object): string | null {
   const candidate = payload as Record<string, unknown>
   const executionId = candidate.execute_id

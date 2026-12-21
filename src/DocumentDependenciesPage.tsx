@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ActionGroup,
   Alert,
   Button,
   Card,
@@ -23,7 +22,6 @@ import {
   FlexItem,
   Form,
   FormGroup,
-  FormHelperText,
   Grid,
   GridItem,
   HelperText,
@@ -48,7 +46,6 @@ import {
 } from '@patternfly/react-core'
 import { CheckCircleIcon, DownloadIcon, EyeIcon, FileAltIcon, FileInvoiceIcon, FilePdfIcon, PencilAltIcon, PlusIcon, SyncAltIcon, TrashIcon, UserIcon, UsersIcon } from '@patternfly/react-icons'
 import MarkdownViewer from './MarkdownViewer'
-import ReportMarkdownEditor from './ReportMarkdownEditor'
 import { SkeletonList } from './components/ListStates'
 import {
   createPerson,
@@ -65,7 +62,9 @@ import { useI18n } from './i18n'
 import { useDateTimeFormatter } from './i18n/useDateTimeFormatter'
 import { formatUiMessage, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { paginateReports, REPORTS_PER_PAGE } from './reportPagination'
-import { fetchReportsZip, ReportsDownloadError } from './services/coreAiService'
+import { fetchReportZip, fetchReportsZip, ReportsDownloadError } from './services/coreAiService'
+import { stripReportExtension } from './reportGrouping'
+import ReportMarkdownEditor from './ReportMarkdownEditor'
 
 type DialogKind = 'author' | 'customer' | null
 type ReportViewMode = 'edit' | 'preview'
@@ -78,6 +77,8 @@ interface DocumentNotice {
 export interface DocumentReport {
   name: string
   createdAt: string | null
+  appendixFileNames?: string[]
+  assetFileNames?: string[]
 }
 
 interface DocumentDependenciesPageProps {
@@ -167,7 +168,6 @@ function DocumentDependenciesPage({
   // per document row, so one document row is created per selected author x customer combination.
   const [authorIds, setAuthorIds] = useState<string[]>([])
   const [costumersListIds, setCostumersListIds] = useState<string[]>([])
-  const [documentName, setDocumentName] = useState('')
   const [selectedReportName, setSelectedReportName] = useState('')
   const [markdownContent, setMarkdownContent] = useState('')
   const [isLoadingMarkdown, setIsLoadingMarkdown] = useState(false)
@@ -253,7 +253,13 @@ function DocumentDependenciesPage({
       reportsByName.set(name, { name, createdAt: null })
     }
     for (const report of reports) {
-      reportsByName.set(report.name, { name: report.name, createdAt: report.createdAt ?? reportsByName.get(report.name)?.createdAt ?? null })
+      const reportName = `${stripReportExtension(report.name)}.md`
+      reportsByName.set(reportName, {
+        name: reportName,
+        createdAt: report.createdAt ?? reportsByName.get(reportName)?.createdAt ?? null,
+        appendixFileNames: report.appendixFileNames,
+        assetFileNames: report.assetFileNames,
+      })
     }
     return Array.from(reportsByName.values()).sort((left, right) => left.name.localeCompare(right.name))
   }, [dbReportBaseNames, reports])
@@ -391,7 +397,7 @@ function DocumentDependenciesPage({
       // One document row is created/updated per selected author x customer combo (all sharing
       // the base documentName + the same new version number).
       const nextVersion = await saveDocument({
-        documentName,
+        documentName: selectedReportName.replace(/\.(md|markdown)$/i, ''),
         title: title.trim(),
         description: description.trim(),
         projectManager: projectManager.trim(),
@@ -429,13 +435,6 @@ function DocumentDependenciesPage({
         next.set(selectedReportName, { isVersioned: true, versionNumber: nextVersion })
         return next
       })
-      // Once the content is versioned in the database, the raw file on disk is no longer needed.
-      try {
-        await deleteReportContent(selectedReportName)
-      } catch (deleteError) {
-        // Non-fatal: the document is already versioned even if the disk copy could not be removed.
-        console.warn('Could not delete report file from disk after versioning:', deleteError)
-      }
       await loadDbReportBaseNames()
       onRefreshReports()
     } catch (saveError) {
@@ -475,20 +474,34 @@ function DocumentDependenciesPage({
     }
   }
 
-  function downloadMarkdown() {
+  async function downloadSelectedReport() {
     if (!selectedReportName) {
       return
     }
 
-    const markdownBlob = new Blob([markdownContent], { type: 'text/markdown;charset=utf-8' })
-    const downloadUrl = URL.createObjectURL(markdownBlob)
-    const downloadLink = document.createElement('a')
-    downloadLink.href = downloadUrl
-    downloadLink.download = selectedReportName
-    document.body.appendChild(downloadLink)
-    downloadLink.click()
-    downloadLink.remove()
-    URL.revokeObjectURL(downloadUrl)
+    try {
+      const blob = await fetchReportZip(selectedReportName)
+      const downloadUrl = URL.createObjectURL(blob)
+      const downloadLink = document.createElement('a')
+      downloadLink.href = downloadUrl
+      downloadLink.download = `${stripReportExtension(selectedReportName)}.zip`
+      document.body.appendChild(downloadLink)
+      downloadLink.click()
+      downloadLink.remove()
+      URL.revokeObjectURL(downloadUrl)
+    } catch (downloadError) {
+      const reason = downloadError instanceof ReportsDownloadError ? downloadError.reason : 'other'
+      setReportsDownloadNotice({
+        variant: reason === 'inProgress' ? 'warning' : reason === 'noReports' ? 'info' : 'danger',
+        message: {
+          key: reason === 'inProgress'
+            ? 'reports.downloadInProgress'
+            : reason === 'noReports'
+              ? 'reports.downloadNoReports'
+              : 'reports.downloadError',
+        },
+      })
+    }
   }
 
   function requestDeleteReport(reportName: string) {
@@ -559,7 +572,6 @@ function DocumentDependenciesPage({
     setViewMode('edit')
 
     if (!reportName) {
-      setDocumentName('')
       setTitle('')
       setDescription('')
       setProjectManager('')
@@ -572,7 +584,6 @@ function DocumentDependenciesPage({
     // The report file name (without extension) is the document's unique identity
     // (documentName, PK/UK) and is also used as the default title.
     const derivedDocumentName = reportName.replace(/\.md$/i, '')
-    setDocumentName(derivedDocumentName)
     setTitle(derivedDocumentName)
     setDescription('')
     setIsLoadingMarkdown(true)
@@ -837,7 +848,7 @@ function DocumentDependenciesPage({
                         >
                           <FileAltIcon className="section-title-icon" aria-hidden="true" />
                           <span id={labelId} className="reports-data-list__name">
-                            <Truncate content={report.name} />
+                            <Truncate content={stripReportExtension(report.name)} />
                           </span>
                         </Flex>
                         <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
@@ -1011,7 +1022,7 @@ function DocumentDependenciesPage({
                       type="button"
                       variant="secondary"
                       icon={<DownloadIcon />}
-                      onClick={downloadMarkdown}
+                      onClick={() => void downloadSelectedReport()}
                       isDisabled={!isEditorReady}
                     >
                       {t('reports.download')}
@@ -1027,7 +1038,7 @@ function DocumentDependenciesPage({
                 className="report-detail-card__title"
               >
                 <CardTitle>
-                  <Title headingLevel="h2" size="lg"><Truncate content={selectedReportName} /></Title>
+                  <Title headingLevel="h2" size="lg"><Truncate content={stripReportExtension(selectedReportName)} /></Title>
                 </CardTitle>
                 <FlexItem>{renderStatusLabel(selectedReportName)}</FlexItem>
               </Flex>
@@ -1065,21 +1076,6 @@ function DocumentDependenciesPage({
                     <GridItem>
                       <FormGroup label={t('reports.documentTitle')} isRequired fieldId="document-title">
                         <TextInput id="document-title" value={title} onChange={(_event, value) => setTitle(value)} />
-                      </FormGroup>
-                    </GridItem>
-                    <GridItem>
-                      <FormGroup label={t('reports.documentName')} fieldId="document-name">
-                        <TextInput
-                          id="document-name"
-                          value={documentName}
-                          readOnlyVariant="default"
-                          aria-describedby="document-name-helper"
-                        />
-                        <FormHelperText>
-                          <HelperText id="document-name-helper">
-                            <HelperTextItem>{t('reports.documentNameHelp')}</HelperTextItem>
-                          </HelperText>
-                        </FormHelperText>
                       </FormGroup>
                     </GridItem>
                     <GridItem md={12}>
@@ -1130,7 +1126,12 @@ function DocumentDependenciesPage({
           </CardBody>
           {isEditorReady ? (
             <CardFooter>
-              <ActionGroup className="report-detail-card__actions">
+              <Flex
+                className="report-detail-card__actions"
+                spaceItems={{ default: 'spaceItemsSm' }}
+                justifyContent={{ default: 'justifyContentFlexEnd' }}
+                flexWrap={{ default: 'wrap' }}
+              >
                 <Button
                   type="submit"
                   form="document-control-form"
@@ -1159,7 +1160,7 @@ function DocumentDependenciesPage({
                 >
                   {t('reports.resetChanges')}
                 </Button>
-              </ActionGroup>
+              </Flex>
             </CardFooter>
           ) : null}
         </Card>
