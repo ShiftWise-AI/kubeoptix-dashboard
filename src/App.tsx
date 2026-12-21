@@ -68,6 +68,7 @@ import { AppSidebar } from './components/shell/AppSidebar'
 import { WorkflowStepper, type WorkflowStep } from './components/shell/WorkflowStepper'
 import { NamespaceSelector } from './components/namespaces/NamespaceSelector'
 import type { MenuKey } from './components/shell/types'
+import { groupReportFiles } from './reportGrouping'
 
 
 type ApiResponseState = {
@@ -80,6 +81,8 @@ type ApiResponseState = {
 type AnalyzerReportFile = {
   name: string
   createdAt: string | null
+  appendixFileNames?: string[]
+  assetFileNames?: string[]
 }
 
 type SystemSettingsState =
@@ -283,9 +286,16 @@ function normalizeAnalyzerReports(payload: unknown): AnalyzerReportFile[] {
     return Array.isArray(files) ? files : []
   })()
 
-  return filesSource
+  const files = filesSource
     .map((entry) => normalizeEntry(entry))
     .filter((entry): entry is AnalyzerReportFile => entry !== null)
+
+  return groupReportFiles(files).map((report) => ({
+    name: report.fileName,
+    createdAt: report.createdAt,
+    appendixFileNames: report.appendixFileNames,
+    assetFileNames: report.assetFileNames,
+  }))
 }
 
 async function fetchReportContent(fileName: string): Promise<string> {

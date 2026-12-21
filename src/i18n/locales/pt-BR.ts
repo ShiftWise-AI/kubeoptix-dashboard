@@ -275,7 +275,7 @@ const ptBR: TranslationDictionary = {
   'reports.authorsCount': 'Autores ({{count}})',
   'reports.customersCount': 'Lista de clientes ({{count}})',
   'reports.viewMode': 'Modo de visualização do relatório',
-  'reports.editMetadata': 'Editar metadados',
+  'reports.editMetadata': 'Editar Metadados',
   'reports.previewReport': 'Visualizar relatório',
   'reports.editContent': 'Editar conteúdo',
   'reports.resetChanges': 'Descartar alterações',

@@ -497,15 +497,7 @@ body {
 }
 
 .report-detail-card__actions {
-  --pf-v6-c-form__group--m-action--MarginBlockStart: 0;
-  --pf-v6-c-form__actions--child--MarginBlockStart: var(--pf-t--global--spacer--xs);
-  --pf-v6-c-form__actions--child--MarginBlockEnd: var(--pf-t--global--spacer--xs);
-  --pf-v6-c-form__actions--child--MarginInlineStart: var(--pf-t--global--spacer--xs);
-  --pf-v6-c-form__actions--child--MarginInlineEnd: var(--pf-t--global--spacer--xs);
-  --pf-v6-c-form__actions--MarginBlockStart: calc(var(--pf-t--global--spacer--xs) * -1);
-  --pf-v6-c-form__actions--MarginBlockEnd: calc(var(--pf-t--global--spacer--xs) * -1);
-  --pf-v6-c-form__actions--MarginInlineStart: calc(var(--pf-t--global--spacer--xs) * -1);
-  --pf-v6-c-form__actions--MarginInlineEnd: calc(var(--pf-t--global--spacer--xs) * -1);
+  width: 100%;
 }
 
 /* PatternFly's form display rule would otherwise override the native [hidden] attribute. */
