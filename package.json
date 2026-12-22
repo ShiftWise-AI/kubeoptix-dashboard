@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@patternfly/react-core": "^6.6.1",
     "@patternfly/react-icons": "^6.6.1",
     "@patternfly/react-table": "^6.6.1",

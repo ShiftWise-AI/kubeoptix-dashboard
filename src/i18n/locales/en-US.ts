@@ -122,6 +122,8 @@ const enUS: TranslationDictionary = {
   'analyzer.modeMlDescription': 'Deterministic statistical analysis and resource right-sizing heuristics.',
   'analyzer.modeLlmDescription': 'Generative AI contextual evaluation and executive architectural recommendations.',
   'analyzer.defaultBadge': 'Default',
+  'analyzer.llmPoweredBy': 'Powered by',
+  'analyzer.llmUnknownProvider': 'AI provider',
   'analyzer.llmModelNotConfigured': 'No LLM model configured.',
   'analyzer.openConfigurations': 'Open Configurations',
   'analyzer.runFailed': 'Could not start the analysis.',
