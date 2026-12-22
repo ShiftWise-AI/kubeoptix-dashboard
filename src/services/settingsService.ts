@@ -82,6 +82,30 @@ export function getActiveAiProvider(settings: SystemSettings): AiProvider | unde
     || provider === 'xai' ? provider : undefined
 }
 
+export type LlmProviderDisplay =
+  | AiProvider
+  | 'azure_openai'
+  | 'unknown'
+
+export function getLlmProviderDisplay(settings: SystemSettings): LlmProviderDisplay {
+  const provider = settings.llmProvider ?? settings.aiProvider
+  if (provider === 'openai' || provider === 'gemini' || provider === 'anthropic'
+    || provider === 'xai' || provider === 'cursor') {
+    return provider
+  }
+  if (provider === 'azure_openai') {
+    return 'azure_openai'
+  }
+
+  const model = typeof settings.llmModel === 'string' ? settings.llmModel.trim().toLowerCase() : ''
+  if (/^(gpt-|o[134]-|chatgpt)/.test(model)) return 'openai'
+  if (/^(gemini|gemma)/.test(model)) return 'gemini'
+  if (/^claude/.test(model)) return 'anthropic'
+  if (/^(grok|xai)/.test(model)) return 'xai'
+  if (/^cursor/.test(model)) return 'cursor'
+  return 'unknown'
+}
+
 function isMaskedCredential(value: string): boolean {
   const normalized = value.trim().toLowerCase()
   return normalized === ''

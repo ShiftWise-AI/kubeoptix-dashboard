@@ -259,6 +259,42 @@ body {
   color: var(--pf-t--global--icon--color--status--warning--default);
 }
 
+.analysis-method-provider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--xs);
+  margin-block-start: var(--pf-t--global--spacer--sm);
+  min-width: 0;
+  font-size: clamp(0.8rem, 0.78rem + 0.12vw, 0.9rem);
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+.analysis-method-provider-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--xs);
+  color: var(--pf-t--global--text--color--regular);
+}
+
+.analysis-method-provider-logo {
+  display: block;
+  flex: 0 0 1rem;
+  width: 1rem;
+  height: 1rem;
+  background-color: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.analysis-method-model {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--pf-t--global--text--color--regular);
+  overflow-wrap: anywhere;
+}
+
 .assessment-files-modal-backdrop {
   justify-content: flex-start;
   padding-inline-start: calc(var(--pf-v6-c-page__sidebar--Width, 18.125rem) + 1.5rem);

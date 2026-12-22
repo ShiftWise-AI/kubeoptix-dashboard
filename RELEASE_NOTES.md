@@ -4,6 +4,7 @@
 
 ### Added
 
+- Added the configured LLM provider logo and model to the Analyzer analysis-method card, with an accessible text fallback.
 - Added provider selection, credential management, model discovery, and connection testing for OpenAI, Gemini, Anthropic, and xAI.
 
 ### Changed

@@ -122,6 +122,8 @@ const ptBR: TranslationDictionary = {
   'analyzer.modeMlDescription': 'Análise estatística determinística e heurísticas de dimensionamento de recursos.',
   'analyzer.modeLlmDescription': 'Avaliação contextual com IA generativa e recomendações arquiteturais executivas.',
   'analyzer.defaultBadge': 'Padrão',
+  'analyzer.llmPoweredBy': 'Powered by',
+  'analyzer.llmUnknownProvider': 'Provedor de IA',
   'analyzer.llmModelNotConfigured': 'Nenhum modelo LLM configurado.',
   'analyzer.openConfigurations': 'Abrir Configurações',
   'analyzer.runFailed': 'Não foi possível iniciar a análise.',

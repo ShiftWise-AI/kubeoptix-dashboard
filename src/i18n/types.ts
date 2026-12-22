@@ -130,6 +130,8 @@ export type TranslationDictionary = {
   'analyzer.modeMlDescription': string
   'analyzer.modeLlmDescription': string
   'analyzer.defaultBadge': string
+  'analyzer.llmPoweredBy': string
+  'analyzer.llmUnknownProvider': string
   'analyzer.llmModelNotConfigured': string
   'analyzer.openConfigurations': string
   'analyzer.runFailed': string

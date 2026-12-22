@@ -122,6 +122,8 @@ const esES: TranslationDictionary = {
   'analyzer.modeMlDescription': 'Análisis estadístico determinista y heurísticas de dimensionamiento de recursos.',
   'analyzer.modeLlmDescription': 'Evaluación contextual con IA generativa y recomendaciones arquitectónicas ejecutivas.',
   'analyzer.defaultBadge': 'Predeterminado',
+  'analyzer.llmPoweredBy': 'Impulsado por',
+  'analyzer.llmUnknownProvider': 'Proveedor de IA',
   'analyzer.llmModelNotConfigured': 'No hay ningún modelo LLM configurado.',
   'analyzer.openConfigurations': 'Abrir Configuraciones',
   'analyzer.runFailed': 'No se pudo iniciar el análisis.',

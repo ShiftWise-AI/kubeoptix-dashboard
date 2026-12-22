@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH, SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH, SYSTEM_SETTINGS_XAI_VALIDATE_PATH } from '../config/api'
-import { createSystemSettings, discoverLlmModels, getActiveAiProvider, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings } from './settingsService'
+import { createSystemSettings, discoverLlmModels, getActiveAiProvider, getLlmProviderDisplay, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings } from './settingsService'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -118,6 +118,13 @@ describe('changing the system language', () => {
   })
 
   describe('provider model discovery', () => {
+    it('resolves configured and legacy provider displays without exposing credentials', () => {
+      expect(getLlmProviderDisplay({ llmProvider: 'openai', llmModel: 'gpt-5.1', llmApiKey: 'secret' } as SystemSettings)).toBe('openai')
+      expect(getLlmProviderDisplay({ llmProvider: 'azure_openai', llmModel: 'deployment-name' } as SystemSettings)).toBe('azure_openai')
+      expect(getLlmProviderDisplay({ llmProvider: 'legacy', llmModel: 'claude-sonnet-4' } as SystemSettings)).toBe('anthropic')
+      expect(getLlmProviderDisplay({ llmProvider: null, llmModel: 'custom-private-model' } as SystemSettings)).toBe('unknown')
+    })
+
     it('requires explicit selection for legacy or unsupported providers', () => {
       const settings = { llmProvider: 'legacy' } as SystemSettings
       expect(getActiveAiProvider(settings)).toBeUndefined()

@@ -122,6 +122,8 @@ const itIT: TranslationDictionary = {
   'analyzer.modeMlDescription': 'Analisi statistica deterministica ed euristiche di dimensionamento delle risorse.',
   'analyzer.modeLlmDescription': 'Valutazione contestuale con IA generativa e raccomandazioni architetturali esecutive.',
   'analyzer.defaultBadge': 'Predefinito',
+  'analyzer.llmPoweredBy': 'Con tecnologia',
+  'analyzer.llmUnknownProvider': 'Provider IA',
   'analyzer.llmModelNotConfigured': 'Nessun modello LLM configurato.',
   'analyzer.openConfigurations': 'Apri Configurazioni',
   'analyzer.runFailed': "Impossibile avviare l'analisi.",

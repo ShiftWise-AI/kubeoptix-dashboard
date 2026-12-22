@@ -47,7 +47,14 @@ import DocumentDependenciesPage from './DocumentDependenciesPage'
 import type { DocumentReport } from './DocumentDependenciesPage'
 import { EmptyListState, SkeletonList } from './components/ListStates'
 import dashboardLogo from '../image/logo.png'
-import { fetchSystemSettings, updateSystemSettings, type Language, type SystemSettings } from './services/settingsService'
+import {
+  fetchSystemSettings,
+  getLlmProviderDisplay,
+  updateSystemSettings,
+  type Language,
+  type LlmProviderDisplay,
+  type SystemSettings,
+} from './services/settingsService'
 import { useI18n, type TranslationKey } from './i18n'
 import {
   ANALYZER_ASSESSMENT_NAMESPACES_PATH,
@@ -69,6 +76,12 @@ import { WorkflowStepper, type WorkflowStep } from './components/shell/WorkflowS
 import { NamespaceSelector } from './components/namespaces/NamespaceSelector'
 import type { MenuKey } from './components/shell/types'
 import { groupReportFiles } from './reportGrouping'
+import anthropicLogo from '@lobehub/icons-static-svg/icons/anthropic.svg'
+import azureLogo from '@lobehub/icons-static-svg/icons/azure.svg'
+import cursorLogo from '@lobehub/icons-static-svg/icons/cursor.svg'
+import geminiLogo from '@lobehub/icons-static-svg/icons/gemini.svg'
+import openaiLogo from '@lobehub/icons-static-svg/icons/openai.svg'
+import xaiLogo from '@lobehub/icons-static-svg/icons/xai.svg'
 
 
 type ApiResponseState = {
@@ -412,6 +425,28 @@ const analysisMethodOptions: readonly AnalysisMethodOption[] = [
   { mode: 'generative', icon: <MagicIcon />, titleKey: 'analyzer.modeLlm', descriptionKey: 'analyzer.modeLlmDescription' },
 ]
 
+function getLlmProviderPresentation(provider: LlmProviderDisplay, t: (key: TranslationKey) => string): {
+  name: string
+  logo?: string
+} {
+  switch (provider) {
+    case 'openai':
+      return { name: t('settings.providerOpenAi'), logo: openaiLogo }
+    case 'gemini':
+      return { name: t('settings.providerGemini'), logo: geminiLogo }
+    case 'anthropic':
+      return { name: t('settings.providerAnthropic'), logo: anthropicLogo }
+    case 'xai':
+      return { name: t('settings.providerXai'), logo: xaiLogo }
+    case 'cursor':
+      return { name: 'Cursor', logo: cursorLogo }
+    case 'azure_openai':
+      return { name: 'Azure OpenAI', logo: azureLogo }
+    default:
+      return { name: t('analyzer.llmUnknownProvider') }
+  }
+}
+
 function App() {
   const { t, language, setLanguage, locale } = useI18n()
   const { colorScheme, setColorScheme } = useColorScheme()
@@ -646,6 +681,7 @@ function App() {
   const handleSettingsChange = useCallback((settings: SystemSettings | null) => {
     setSystemSettingsState({ status: 'ready', settings })
     if (!settings) {
+      setIsLlmModelConfigured(false)
       return
     }
 
@@ -1640,6 +1676,32 @@ function App() {
                                   {t('analyzer.openConfigurations')}
                                 </Button>
                               </Content>
+                            ) : option.mode === 'generative' && systemSettings?.llmModel?.trim() ? (
+                              (() => {
+                                const provider = getLlmProviderDisplay(systemSettings)
+                                const providerPresentation = getLlmProviderPresentation(provider, t)
+                                const model = systemSettings.llmModel.trim()
+                                return (
+                                  <Content
+                                    component="p"
+                                    className="analysis-method-provider"
+                                  >
+                                    <span className="analysis-method-provider-label">{t('analyzer.llmPoweredBy')}</span>
+                                    <span className="analysis-method-provider-brand">
+                                      {providerPresentation.logo ? (
+                                        <span
+                                          className="analysis-method-provider-logo"
+                                          aria-hidden="true"
+                                          style={{ maskImage: `url("${providerPresentation.logo}")` }}
+                                        />
+                                      ) : null}
+                                      <strong>{providerPresentation.name}</strong>
+                                    </span>
+                                    <span className="analysis-method-provider-separator" aria-hidden="true">·</span>
+                                    <span className="analysis-method-model">{model}</span>
+                                  </Content>
+                                )
+                              })()
                             ) : null}
                           </CardBody>
                         </Card>
