@@ -1,11 +1,13 @@
 import {
   SYSTEM_SETTINGS_LLM_MODELS_PATH,
+  SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH,
   SYSTEM_SETTINGS_LLM_VALIDATE_PATH,
   SYSTEM_SETTINGS_LOGO_PATH,
   SYSTEM_SETTINGS_PATH,
   SYSTEM_SETTINGS_STATUS_PATH,
 } from '../config/api'
-import { ApiRequestError, executeRequest } from './httpClient'
+import { LocalizedError } from '../utils/uiMessage'
+import { ApiRequestError, executeRequest, type ApiResult } from './httpClient'
 
 export type Language = 'pt-BR' | 'en-US' | 'es-ES' | 'it-IT'
 export type SettingsStatus = 'active' | 'inactive'
@@ -17,11 +19,12 @@ export type SystemSettings = {
   id: string
   language: Language
   cursorApiKey: string
-  cursorModel: string
+  cursorModel: string | null
   llmApiKey: string
-  llmModel: string
-  llmProvider?: AiProvider
+  llmModel: string | null
+  llmProvider?: AiProvider | 'legacy' | 'azure_openai' | null
   aiProvider?: AiProvider
+  llmCredential?: { configured: boolean; masked?: string | null }
   llmApiKeyConfigured?: boolean
   llmCredentialConfigured?: boolean
   llmApiKeyMasked?: string
@@ -54,11 +57,26 @@ export type LlmModelOption = {
 
 export type LlmValidationResult = {
   valid: boolean
+  inconclusive?: boolean
   message?: string
 }
 
-export function getActiveAiProvider(settings: SystemSettings): AiProvider {
-  return settings.llmProvider ?? settings.aiProvider ?? 'openai'
+export type OpenAiModelsValidationResult = {
+  models: string[]
+  checked: number
+  inconclusive: number
+}
+
+function isSpecializedModel(id: string): boolean {
+  const normalized = id.trim().toLowerCase()
+  const modelId = normalized.startsWith('ft:') ? normalized.split(':')[1] : normalized
+  return /(?:^|[-_./:])(?:audio|speech|transcribe|transcription|whisper|tts|image|imagen|dall-e|video|sora|veo|realtime|embedding|embeddings|moderation)(?=$|[-_./:\d])/.test(modelId)
+}
+
+export function getActiveAiProvider(settings: SystemSettings): AiProvider | undefined {
+  const provider = settings.llmProvider ?? settings.aiProvider
+  return provider === 'openai' || provider === 'gemini' || provider === 'anthropic'
+    || provider === 'xai' ? provider : undefined
 }
 
 function isMaskedCredential(value: string): boolean {
@@ -70,13 +88,19 @@ function isMaskedCredential(value: string): boolean {
     || /^[*•]+$/.test(normalized)
 }
 
-function sanitizeCredentialFields(input: Partial<SystemSettingsInput>): Partial<SystemSettingsInput> {
-  const sanitized = { ...input }
-  if (sanitized.llmApiKeyAction === 'unchanged') {
-    delete sanitized.llmApiKeyAction
+export function isUsableCredential(value: string): boolean {
+  return !isMaskedCredential(value)
+}
+
+function sanitizeCredentialFields(input: Partial<SystemSettingsInput>): Partial<SystemSettingsInput> & {
+  llmCredentialAction?: 'set' | 'clear'
+} {
+  const { llmApiKeyAction, ...sanitized } = input
+  if (sanitized.llmModel !== undefined && !sanitized.llmModel.trim()) {
+    delete sanitized.llmModel
   }
   if ('llmApiKey' in sanitized && (
-    sanitized.llmApiKeyAction !== 'replace'
+    llmApiKeyAction !== 'replace'
     || typeof sanitized.llmApiKey !== 'string'
     || isMaskedCredential(sanitized.llmApiKey)
   )) {
@@ -87,6 +111,10 @@ function sanitizeCredentialFields(input: Partial<SystemSettingsInput>): Partial<
     || isMaskedCredential(sanitized.cursorApiKey)
   )) {
     delete sanitized.cursorApiKey
+  }
+  if (llmApiKeyAction === 'clear') return { ...sanitized, llmCredentialAction: 'clear' }
+  if (llmApiKeyAction === 'replace' && sanitized.llmApiKey) {
+    return { ...sanitized, llmCredentialAction: 'set' }
   }
   return sanitized
 }
@@ -179,6 +207,7 @@ export async function discoverLlmModels(
   }).filter((model) => {
     if (model.enabled === false) return false
     if (model.status && ['deprecated', 'retired', 'disabled'].includes(model.status.toLowerCase())) return false
+    if (isSpecializedModel(model.id)) return false
     if (provider === 'gemini' && model.capabilities?.length) {
       return model.capabilities.some((capability) => capability.toLowerCase().includes('generatecontent'))
     }
@@ -191,10 +220,16 @@ export async function validateLlmConnection(
   model: string,
   credential?: string,
 ): Promise<LlmValidationResult> {
+  if (provider === 'openai') {
+    const result = await validateOpenAiModels([model], credential)
+    return { valid: result.models.length === 1, inconclusive: result.inconclusive === 1 }
+  }
+
   const body: Record<string, unknown> = { provider, model }
   if (credential && !isMaskedCredential(credential)) {
     body.credential = credential
   }
+
   const { payload } = await executeRequest(
     'POST',
     SYSTEM_SETTINGS_LLM_VALIDATE_PATH,
@@ -208,6 +243,37 @@ export async function validateLlmConnection(
     valid: result.valid === true,
     message: typeof result.message === 'string' ? result.message : undefined,
   }
+}
+
+export async function validateOpenAiModels(
+  models: string[],
+  credential?: string,
+): Promise<OpenAiModelsValidationResult> {
+  const body: Record<string, unknown> = { models }
+  if (credential !== undefined) {
+    if (!isUsableCredential(credential)) throw new Error('A valid OpenAI credential is required.')
+    body.credential = credential
+  }
+  let response: ApiResult
+  try {
+    response = await executeRequest('POST', SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, body)
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.statusCode === 404) {
+      throw new LocalizedError('settings.openAiValidationUnavailable')
+    }
+    throw error
+  }
+  const { payload, statusCode } = response
+  if (typeof payload !== 'object' || payload === null || !('models' in payload)
+    || !('checked' in payload) || !('inconclusive' in payload)
+    || !Array.isArray(payload.models) || !payload.models.every((model: unknown) => typeof model === 'string' && models.includes(model))
+    || new Set(payload.models).size !== payload.models.length
+    || payload.checked !== models.length || typeof payload.inconclusive !== 'number'
+    || !Number.isInteger(payload.inconclusive) || payload.inconclusive < 0
+    || payload.models.length + payload.inconclusive !== payload.checked) {
+    throw new ApiRequestError('The API returned an invalid model validation response.', statusCode, null, 'invalidResponse')
+  }
+  return { models: payload.models, checked: payload.checked, inconclusive: payload.inconclusive }
 }
 
 export const LOGO_MAX_SIZE_BYTES = 2 * 1024 * 1024

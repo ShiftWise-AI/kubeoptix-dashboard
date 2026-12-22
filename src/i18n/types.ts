@@ -182,6 +182,7 @@ export type TranslationDictionary = {
   'settings.llmModel': string
   'settings.llmProvider': string
   'settings.providerOpenAi': string
+  'settings.providerSelectPlaceholder': string
   'settings.providerGemini': string
   'settings.providerAnthropic': string
   'settings.providerXai': string
@@ -200,12 +201,20 @@ export type TranslationDictionary = {
   'settings.modelManualPlaceholder': string
   'settings.modelManualHelp': string
   'settings.modelDiscoveryTitle': string
+  'settings.modelDiscoveryLoading': string
+  'settings.modelDiscoveryRetry': string
+  'settings.modelCompatibilityHelp': string
+  'settings.openAiValidationNotice': string
+  'settings.openAiSavedModelUnverified': string
+  'settings.openAiValidationUnavailable': string
   'settings.modelDiscoveryFailed': string
   'settings.modelDiscoveryEmpty': string
   'settings.validateConnection': string
   'settings.validationTitle': string
   'settings.validationSuccess': string
   'settings.validationFailed': string
+  'settings.validationInconclusive': string
+  'settings.validationServiceUnavailable': string
   'settings.validationMissingModel': string
   'settings.validationAuthentication': string
   'settings.validationUnsupportedModel': string

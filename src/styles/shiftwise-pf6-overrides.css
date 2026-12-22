@@ -299,6 +299,10 @@
   padding-block-start: var(--pf-t--global--spacer--md);
 }
 
+.settings-model-menu .pf-v6-c-menu__item-text {
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 47.99rem) {
   .workflow-stepper {
     grid-template-columns: 1fr;

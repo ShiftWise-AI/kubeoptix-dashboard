@@ -238,7 +238,7 @@ In the production server, `HARVESTER_API_URL` and `ANALYZER_API_URL` must be pre
 
 The main workflow is sequential:
 
-1. **Configuration:** create the single system-settings record, select the language and default extraction method, configure model/provider settings, and optionally upload a PNG, JPEG, WebP, or SVG logo (maximum 2 MB). Other operational workflows remain unavailable until this record exists.
+1. **Configuration:** create the single system-settings record, select the language and default extraction method, configure model/provider settings, and optionally upload a PNG, JPEG, WebP, or SVG logo (maximum 2 MB). After entering the provider API key, models load automatically; select one and save the settings. Known audio, image, video, embedding, and moderation models are hidden based on their identifiers. The OpenAI list includes all remaining models returned by the provider without automatic testing, so compatibility and availability are not guaranteed. **Test connection** sends a potentially billable request for the selected OpenAI model and reports inconclusive results without declaring the model unsupported. The saved model remains unchanged until another is selected. Other providers are not yet validated this way. Other operational workflows remain unavailable until this record exists.
 2. **Collection:** select namespaces, start a Harvester collection, monitor progress, inspect collected files, download the assessment archive, or remove collected data.
 3. **Analysis:** select namespaces and run generative (LLM-assisted) or predictive (Core AI) analysis. Long-running jobs are polled until completion.
 4. **Reports:** review and edit Markdown, preview or download it, and save document versions with metadata.

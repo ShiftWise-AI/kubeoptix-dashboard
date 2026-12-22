@@ -28,6 +28,7 @@ export const SETTINGS_API_PATH = '/api/settings'
 export const SYSTEM_SETTINGS_PATH = `${SETTINGS_API_PATH}/system-settings`
 export const SYSTEM_SETTINGS_STATUS_PATH = `${SYSTEM_SETTINGS_PATH}/status`
 export const SYSTEM_SETTINGS_LLM_MODELS_PATH = `${SYSTEM_SETTINGS_PATH}/llm/models`
+export const SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/openai/validate-models`
 export const SYSTEM_SETTINGS_LLM_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/validate`
 // Raw image bytes (application/octet-stream) are sent/received on this endpoint.
 export const SYSTEM_SETTINGS_LOGO_PATH = `${SYSTEM_SETTINGS_PATH}/logo`
