@@ -197,6 +197,8 @@ const esES: TranslationDictionary = {
   'settings.modelCompatibilityHelp': 'Se ocultan los modelos identificados como especializados en audio, imágenes, vídeo, embeddings o moderación. Los datos disponibles no garantizan la compatibilidad de los demás modelos.',
   'settings.openAiValidationNotice': 'OpenAI: los modelos listados no se prueban automáticamente. Probar la conexión puede generar cargos.',
   'settings.geminiValidationNotice': 'Gemini: los modelos listados no se prueban automáticamente. Probar la conexión puede generar cargos.',
+  'settings.anthropicValidationNotice': 'Anthropic: los modelos listados no se prueban automáticamente. Probar la conexión puede generar cargos.',
+  'settings.xaiValidationNotice': 'xAI: los modelos listados no se prueban automáticamente. Probar la conexión puede generar cargos.',
   'settings.openAiSavedModelUnverified': 'El modelo guardado no se devolvió en esta actualización. Permanecerá guardado hasta que seleccione otro.',
   'settings.openAiValidationUnavailable': 'El servicio de configuración no ofrece la validación de modelos OpenAI. Actualice el servicio para habilitar la prueba.',
   'settings.modelDiscoveryFailed': 'No se pudieron descubrir modelos. Compruebe la credencial e inténtelo de nuevo.',

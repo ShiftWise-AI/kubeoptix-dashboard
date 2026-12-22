@@ -702,6 +702,12 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
                 {formState.llmProvider === 'gemini' ? (
                   <HelperTextItem>{t('settings.geminiValidationNotice')}</HelperTextItem>
                 ) : null}
+                {formState.llmProvider === 'anthropic' ? (
+                  <HelperTextItem>{t('settings.anthropicValidationNotice')}</HelperTextItem>
+                ) : null}
+                {formState.llmProvider === 'xai' ? (
+                  <HelperTextItem>{t('settings.xaiValidationNotice')}</HelperTextItem>
+                ) : null}
                 {formState.llmProvider === 'openai' && discoveredModels.length > 0 && formState.llmModel && !selectedModel ? (
                   <HelperTextItem variant="warning">{t('settings.openAiSavedModelUnverified')}</HelperTextItem>
                 ) : null}

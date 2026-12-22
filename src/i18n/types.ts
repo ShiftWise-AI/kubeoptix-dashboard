@@ -206,6 +206,8 @@ export type TranslationDictionary = {
   'settings.modelCompatibilityHelp': string
   'settings.openAiValidationNotice': string
   'settings.geminiValidationNotice': string
+  'settings.anthropicValidationNotice': string
+  'settings.xaiValidationNotice': string
   'settings.openAiSavedModelUnverified': string
   'settings.openAiValidationUnavailable': string
   'settings.modelDiscoveryFailed': string

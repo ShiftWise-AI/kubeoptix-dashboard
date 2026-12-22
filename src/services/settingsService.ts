@@ -1,4 +1,5 @@
 import {
+  SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH,
   SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH,
   SYSTEM_SETTINGS_LLM_MODELS_PATH,
   SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH,
@@ -6,6 +7,7 @@ import {
   SYSTEM_SETTINGS_LOGO_PATH,
   SYSTEM_SETTINGS_PATH,
   SYSTEM_SETTINGS_STATUS_PATH,
+  SYSTEM_SETTINGS_XAI_VALIDATE_PATH,
 } from '../config/api'
 import { LocalizedError } from '../utils/uiMessage'
 import { ApiRequestError, executeRequest, type ApiResult } from './httpClient'
@@ -226,18 +228,21 @@ export async function validateLlmConnection(
     return { valid: result.models.length === 1, inconclusive: result.inconclusive === 1 }
   }
 
-  if (provider === 'gemini') {
+  if (provider === 'gemini' || provider === 'anthropic' || provider === 'xai') {
     const body: Record<string, unknown> = { model }
     if (credential !== undefined) {
-      if (!isUsableCredential(credential)) throw new Error('A valid Gemini credential is required.')
+      if (!isUsableCredential(credential)) throw new Error(`A valid ${provider} credential is required.`)
       body.credential = credential
     }
-    const { payload, statusCode } = await executeRequest('POST', SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, body)
+    const path = provider === 'gemini'
+      ? SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH
+      : provider === 'anthropic' ? SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH : SYSTEM_SETTINGS_XAI_VALIDATE_PATH
+    const { payload, statusCode } = await executeRequest('POST', path, body)
     if (typeof payload !== 'object' || payload === null
       || !('valid' in payload) || !('inconclusive' in payload)
       || typeof payload.valid !== 'boolean' || typeof payload.inconclusive !== 'boolean'
       || payload.valid === payload.inconclusive) {
-      throw new ApiRequestError('The API returned an invalid Gemini validation response.', statusCode, null, 'invalidResponse')
+      throw new ApiRequestError(`The API returned an invalid ${provider} validation response.`, statusCode, null, 'invalidResponse')
     }
     return { valid: payload.valid, inconclusive: payload.inconclusive }
   }

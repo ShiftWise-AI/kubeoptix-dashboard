@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH } from '../config/api'
+import { SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH, SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH, SYSTEM_SETTINGS_XAI_VALIDATE_PATH } from '../config/api'
 import { createSystemSettings, discoverLlmModels, getActiveAiProvider, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings } from './settingsService'
 
 afterEach(() => {
@@ -279,14 +279,62 @@ describe('changing the system language', () => {
         .rejects.toMatchObject({ failureKind: 'invalidResponse' })
     })
 
+    it.each([
+      { valid: true, inconclusive: false },
+      { valid: false, inconclusive: true },
+    ])('tests Anthropic using the selected model and credential (%j)', async (result) => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json(result))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(validateLlmConnection('anthropic', 'claude-test', 'test-key')).resolves.toEqual(result)
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH,
+        expect.objectContaining({ body: JSON.stringify({ model: 'claude-test', credential: 'test-key' }) }),
+      )
+    })
+
+    it('rejects invalid Anthropic credentials and malformed responses', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ valid: true, inconclusive: true }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(validateLlmConnection('anthropic', 'claude-test', '********')).rejects.toThrow()
+      expect(fetchMock).not.toHaveBeenCalled()
+      await expect(validateLlmConnection('anthropic', 'claude-test')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ model: 'claude-test' })
+    })
+
+    it.each([
+      { valid: true, inconclusive: false },
+      { valid: false, inconclusive: true },
+    ])('tests xAI using the selected model and credential (%j)', async (result) => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json(result))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(validateLlmConnection('xai', 'grok-test', 'test-key')).resolves.toEqual(result)
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        SYSTEM_SETTINGS_XAI_VALIDATE_PATH,
+        expect.objectContaining({ body: JSON.stringify({ model: 'grok-test', credential: 'test-key' }) }),
+      )
+    })
+
+    it('rejects invalid xAI credentials and malformed responses', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ valid: true, inconclusive: true }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(validateLlmConnection('xai', 'grok-test', '********')).rejects.toThrow()
+      expect(fetchMock).not.toHaveBeenCalled()
+      await expect(validateLlmConnection('xai', 'grok-test')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ model: 'grok-test' })
+    })
+
     it('uses the existing connection endpoint for other providers', async () => {
       const fetchMock = vi.fn().mockResolvedValue(Response.json({ valid: true }))
       vi.stubGlobal('fetch', fetchMock)
 
-      await expect(validateLlmConnection('anthropic', 'claude-test', 'test-key')).resolves.toMatchObject({ valid: true })
+      await expect(validateLlmConnection('cursor', 'test-model', 'test-key')).resolves.toMatchObject({ valid: true })
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
         SYSTEM_SETTINGS_LLM_VALIDATE_PATH,
-        expect.objectContaining({ body: JSON.stringify({ provider: 'anthropic', model: 'claude-test', credential: 'test-key' }) }),
+        expect.objectContaining({ body: JSON.stringify({ provider: 'cursor', model: 'test-model', credential: 'test-key' }) }),
       )
     })
 

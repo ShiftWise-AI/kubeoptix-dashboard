@@ -197,6 +197,8 @@ const enUS: TranslationDictionary = {
   'settings.modelCompatibilityHelp': 'Models identified as specialized in audio, images, video, embeddings, or moderation are hidden. Available data does not guarantee compatibility of the remaining models.',
   'settings.openAiValidationNotice': 'OpenAI: listed models are not tested automatically. Testing the connection may incur charges.',
   'settings.geminiValidationNotice': 'Gemini: listed models are not tested automatically. Testing the connection may incur charges.',
+  'settings.anthropicValidationNotice': 'Anthropic: listed models are not tested automatically. Testing the connection may incur charges.',
+  'settings.xaiValidationNotice': 'xAI: listed models are not tested automatically. Testing the connection may incur charges.',
   'settings.openAiSavedModelUnverified': 'The saved model was not returned in this refresh. It remains saved until you select another.',
   'settings.openAiValidationUnavailable': 'The configurations service does not provide OpenAI model validation. Update the service to enable testing.',
   'settings.modelDiscoveryFailed': 'Could not discover models. Check the credential and try again.',
