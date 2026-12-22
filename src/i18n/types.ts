@@ -180,6 +180,50 @@ export type TranslationDictionary = {
   'settings.cursorModel': string
   'settings.llmApiKey': string
   'settings.llmModel': string
+  'settings.llmProvider': string
+  'settings.providerOpenAi': string
+  'settings.providerSelectPlaceholder': string
+  'settings.providerGemini': string
+  'settings.providerAnthropic': string
+  'settings.providerXai': string
+  'settings.externalProviderWarning': string
+  'settings.credentialStatus': string
+  'settings.credentialConfigured': string
+  'settings.credentialMissing': string
+  'settings.credentialConfiguredPlaceholder': string
+  'settings.credentialRequiredPlaceholder': string
+  'settings.credentialWillBeReplaced': string
+  'settings.credentialWillBeCleared': string
+  'settings.credentialClear': string
+  'settings.modelDiscover': string
+  'settings.modelDiscoveredSelect': string
+  'settings.modelSelectPlaceholder': string
+  'settings.modelManualPlaceholder': string
+  'settings.modelManualHelp': string
+  'settings.modelDiscoveryTitle': string
+  'settings.modelDiscoveryLoading': string
+  'settings.modelDiscoveryRetry': string
+  'settings.modelCompatibilityHelp': string
+  'settings.openAiValidationNotice': string
+  'settings.geminiValidationNotice': string
+  'settings.anthropicValidationNotice': string
+  'settings.xaiValidationNotice': string
+  'settings.openAiSavedModelUnverified': string
+  'settings.openAiValidationUnavailable': string
+  'settings.modelDiscoveryFailed': string
+  'settings.modelDiscoveryEmpty': string
+  'settings.validateConnection': string
+  'settings.validationTitle': string
+  'settings.validationSuccess': string
+  'settings.validationFailed': string
+  'settings.validationInconclusive': string
+  'settings.validationServiceUnavailable': string
+  'settings.validationMissingModel': string
+  'settings.validationAuthentication': string
+  'settings.validationUnsupportedModel': string
+  'settings.validationQuota': string
+  'settings.validationNetwork': string
+  'settings.validationTimeout': string
   'settings.defaultExtractionMethod': string
   'settings.status': string
   'settings.statusActive': string
