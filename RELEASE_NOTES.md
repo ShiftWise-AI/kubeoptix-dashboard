@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Added provider selection, credential management, model discovery, and connection testing for OpenAI, Gemini, Anthropic, and xAI.
+
 ### Changed
 
+- Filtered specialized models from discovery results and clarified that connection tests may incur provider charges.
 - Redesigned the Reports screen to group reports with their appendices and assets, support individual ZIP downloads, separate metadata editing from report-content editing, and preserve report files when saving versions.
 - Enlarged the Machine Learning and LLM icons in the Analyzer analysis-method cards while preserving their proportions and responsive layout.
