@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH } from '../config/api'
+import { SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH } from '../config/api'
 import { createSystemSettings, discoverLlmModels, getActiveAiProvider, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings } from './settingsService'
 
 afterEach(() => {
@@ -249,14 +249,44 @@ describe('changing the system language', () => {
       )
     })
 
+    it.each([
+      { valid: true, inconclusive: false },
+      { valid: false, inconclusive: true },
+    ])('tests Gemini using the selected model and credential (%j)', async (result) => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json(result))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(validateLlmConnection('gemini', 'gemini-2.5-flash', 'test-key')).resolves.toEqual(result)
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH,
+        expect.objectContaining({ body: JSON.stringify({ model: 'gemini-2.5-flash', credential: 'test-key' }) }),
+      )
+    })
+
+    it('does not silently replace an invalid Gemini credential with the saved credential', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ valid: true, inconclusive: false }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(validateLlmConnection('gemini', 'gemini-2.5-flash', '********')).rejects.toThrow()
+      expect(fetchMock).not.toHaveBeenCalled()
+      await validateLlmConnection('gemini', 'gemini-2.5-flash')
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ model: 'gemini-2.5-flash' })
+    })
+
+    it('rejects malformed Gemini validation responses', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ valid: true, inconclusive: true })))
+      await expect(validateLlmConnection('gemini', 'gemini-2.5-flash', 'test-key'))
+        .rejects.toMatchObject({ failureKind: 'invalidResponse' })
+    })
+
     it('uses the existing connection endpoint for other providers', async () => {
       const fetchMock = vi.fn().mockResolvedValue(Response.json({ valid: true }))
       vi.stubGlobal('fetch', fetchMock)
 
-      await expect(validateLlmConnection('gemini', 'gemini-2.5-flash', 'test-key')).resolves.toMatchObject({ valid: true })
+      await expect(validateLlmConnection('anthropic', 'claude-test', 'test-key')).resolves.toMatchObject({ valid: true })
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
         SYSTEM_SETTINGS_LLM_VALIDATE_PATH,
-        expect.objectContaining({ body: JSON.stringify({ provider: 'gemini', model: 'gemini-2.5-flash', credential: 'test-key' }) }),
+        expect.objectContaining({ body: JSON.stringify({ provider: 'anthropic', model: 'claude-test', credential: 'test-key' }) }),
       )
     })
 

@@ -196,6 +196,7 @@ const itIT: TranslationDictionary = {
   'settings.modelDiscoveryRetry': 'Riprova',
   'settings.modelCompatibilityHelp': 'I modelli identificati come specializzati in audio, immagini, video, embedding o moderazione sono nascosti. I dati disponibili non garantiscono la compatibilità degli altri modelli.',
   'settings.openAiValidationNotice': 'OpenAI: i modelli elencati non vengono verificati automaticamente. La verifica della connessione può comportare costi.',
+  'settings.geminiValidationNotice': 'Gemini: i modelli elencati non vengono verificati automaticamente. La verifica della connessione può comportare costi.',
   'settings.openAiSavedModelUnverified': 'Il modello salvato non è stato restituito in questo aggiornamento. Rimane salvato finché non ne selezioni un altro.',
   'settings.openAiValidationUnavailable': 'Il servizio di configurazione non offre la validazione dei modelli OpenAI. Aggiorna il servizio per abilitare la verifica.',
   'settings.modelDiscoveryFailed': 'Impossibile individuare i modelli. Verifica la credenziale e riprova.',

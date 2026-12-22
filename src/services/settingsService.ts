@@ -1,4 +1,5 @@
 import {
+  SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH,
   SYSTEM_SETTINGS_LLM_MODELS_PATH,
   SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH,
   SYSTEM_SETTINGS_LLM_VALIDATE_PATH,
@@ -223,6 +224,22 @@ export async function validateLlmConnection(
   if (provider === 'openai') {
     const result = await validateOpenAiModels([model], credential)
     return { valid: result.models.length === 1, inconclusive: result.inconclusive === 1 }
+  }
+
+  if (provider === 'gemini') {
+    const body: Record<string, unknown> = { model }
+    if (credential !== undefined) {
+      if (!isUsableCredential(credential)) throw new Error('A valid Gemini credential is required.')
+      body.credential = credential
+    }
+    const { payload, statusCode } = await executeRequest('POST', SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, body)
+    if (typeof payload !== 'object' || payload === null
+      || !('valid' in payload) || !('inconclusive' in payload)
+      || typeof payload.valid !== 'boolean' || typeof payload.inconclusive !== 'boolean'
+      || payload.valid === payload.inconclusive) {
+      throw new ApiRequestError('The API returned an invalid Gemini validation response.', statusCode, null, 'invalidResponse')
+    }
+    return { valid: payload.valid, inconclusive: payload.inconclusive }
   }
 
   const body: Record<string, unknown> = { provider, model }

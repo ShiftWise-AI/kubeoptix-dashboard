@@ -196,6 +196,7 @@ const ptBR: TranslationDictionary = {
   'settings.modelDiscoveryRetry': 'Tentar novamente',
   'settings.modelCompatibilityHelp': 'Modelos identificados como especializados em áudio, imagem, vídeo, embeddings ou moderação são ocultados. Os dados disponíveis não garantem a compatibilidade dos demais modelos.',
   'settings.openAiValidationNotice': 'OpenAI: os modelos listados não são testados automaticamente. Testar a conexão pode gerar cobrança.',
+  'settings.geminiValidationNotice': 'Gemini: os modelos listados não são testados automaticamente. Testar a conexão pode gerar cobrança.',
   'settings.openAiSavedModelUnverified': 'O modelo salvo não foi retornado nesta atualização. Ele permanece salvo até você selecionar outro.',
   'settings.openAiValidationUnavailable': 'O serviço de configurações não oferece a validação de modelos OpenAI. Atualize o serviço para habilitar o teste.',
   'settings.modelDiscoveryFailed': 'Não foi possível descobrir modelos. Verifique a credencial e tente novamente.',

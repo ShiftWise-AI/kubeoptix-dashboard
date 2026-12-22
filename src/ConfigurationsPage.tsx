@@ -699,6 +699,9 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
                 {formState.llmProvider === 'openai' ? (
                   <HelperTextItem>{t('settings.openAiValidationNotice')}</HelperTextItem>
                 ) : null}
+                {formState.llmProvider === 'gemini' ? (
+                  <HelperTextItem>{t('settings.geminiValidationNotice')}</HelperTextItem>
+                ) : null}
                 {formState.llmProvider === 'openai' && discoveredModels.length > 0 && formState.llmModel && !selectedModel ? (
                   <HelperTextItem variant="warning">{t('settings.openAiSavedModelUnverified')}</HelperTextItem>
                 ) : null}
