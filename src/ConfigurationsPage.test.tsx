@@ -49,11 +49,11 @@ function renderSettings(value: SystemSettings | null) {
 }
 
 describe('application log anonymization form', () => {
-  it('starts new settings enabled and explains the impact', () => {
+  it('starts new settings disabled and explains the impact', () => {
     const markup = renderSettings(null)
     expect(markup).toContain('id="settings-anonymize-logs"')
-    expect(markup).toContain('checked=""')
-    expect(markup).toContain(translate('pt-BR', 'settings.anonymizationEnabledWarning'))
+    expect(markup).not.toContain('checked=""')
+    expect(markup).toContain(translate('pt-BR', 'settings.anonymizationDisabledWarning'))
   })
 
   it.each([true, false])('displays the saved value and warning for %s', (value) => {
@@ -65,6 +65,7 @@ describe('application log anonymization form', () => {
   it.each<LocaleCode>(['pt-BR', 'en-US', 'es-ES', 'it-IT'])('includes all messages in %s', (locale) => {
     const keys: TranslationKey[] = [
       'settings.anonymizeLogs', 'settings.anonymizationOn', 'settings.anonymizationOff',
+      'settings.anonymizationAgree',
       'settings.anonymizationEnabledWarning', 'settings.anonymizationDisabledWarning',
       'settings.anonymizationNextCollection', 'settings.saved', 'harvester.settingsUnavailable',
       'harvester.anonymizationFailed', 'harvester.collectionFailed',

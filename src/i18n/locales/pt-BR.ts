@@ -175,6 +175,7 @@ const ptBR: TranslationDictionary = {
   'settings.anonymizeLogs': 'Anonimizar logs de aplicação',
   'settings.anonymizationOn': 'Ligado',
   'settings.anonymizationOff': 'Desligado',
+  'settings.anonymizationAgree': 'Concordar',
   'settings.anonymizationEnabledWarning': 'A anonimização pode alterar ou remover informações importantes dos logs, prejudicando a clareza e a qualidade das mensagens e análises. Revise os resultados após a coleta.',
   'settings.anonymizationDisabledWarning': 'Os logs serão coletados sem anonimização e podem conter dados sensíveis. Revise-os antes de compartilhá-los. A sanitização independente continua aplicada.',
   'settings.anonymizationNextCollection': 'As alterações entram em vigor nas próximas coletas após salvar.',

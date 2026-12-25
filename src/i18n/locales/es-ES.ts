@@ -175,6 +175,7 @@ const esES: TranslationDictionary = {
   'settings.anonymizeLogs': 'Anonimizar registros de aplicaciones',
   'settings.anonymizationOn': 'Activado',
   'settings.anonymizationOff': 'Desactivado',
+  'settings.anonymizationAgree': 'Acepto',
   'settings.anonymizationEnabledWarning': 'La anonimización puede modificar o eliminar información importante de los registros y reducir la claridad y calidad de los mensajes y análisis. Revise los resultados después de la recopilación.',
   'settings.anonymizationDisabledWarning': 'Los registros se recopilarán sin anonimización y pueden contener datos sensibles. Revíselos antes de compartirlos. La sanitización independiente sigue aplicándose.',
   'settings.anonymizationNextCollection': 'Los cambios se aplican a las próximas recopilaciones después de guardar.',

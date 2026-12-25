@@ -184,6 +184,7 @@ export type TranslationDictionary = {
   'settings.anonymizeLogs': string
   'settings.anonymizationOn': string
   'settings.anonymizationOff': string
+  'settings.anonymizationAgree': string
   'settings.anonymizationEnabledWarning': string
   'settings.anonymizationDisabledWarning': string
   'settings.anonymizationNextCollection': string

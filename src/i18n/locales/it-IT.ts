@@ -175,6 +175,7 @@ const itIT: TranslationDictionary = {
   'settings.anonymizeLogs': 'Anonimizza i log delle applicazioni',
   'settings.anonymizationOn': 'Attivato',
   'settings.anonymizationOff': 'Disattivato',
+  'settings.anonymizationAgree': 'Accetto',
   'settings.anonymizationEnabledWarning': 'L’anonimizzazione può modificare o rimuovere informazioni importanti dai log, riducendo la chiarezza e la qualità dei messaggi e delle analisi. Esaminare i risultati dopo la raccolta.',
   'settings.anonymizationDisabledWarning': 'I log saranno raccolti senza anonimizzazione e potrebbero contenere dati sensibili. Esaminarli prima di condividerli. La sanitizzazione indipendente resta applicata.',
   'settings.anonymizationNextCollection': 'Le modifiche si applicano alle raccolte successive dopo il salvataggio.',
