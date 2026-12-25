@@ -1,10 +1,44 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getApiPath } from '../config/api'
 import { translate } from '../i18n/translate'
-import { downloadAssessment, getAssessmentDownloadErrorKey } from './harvesterService'
+import { ApiRequestError } from './httpClient'
+import { downloadAssessment, fetchCollectionStatus, getAssessmentDownloadErrorKey, getCollectionErrorKey, getCollectionFailureKey } from './harvesterService'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('collection status contract', () => {
+  it.each([
+    ['running', 100, null],
+    ['completed', 100, null],
+    ['failed', 75, { code: 'ANONYMIZATION_FAILED', message: 'not displayed' }],
+  ])('reads %s status without treating progress as success', async (state, progress, error) => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ state, progress, error }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(fetchCollectionStatus()).resolves.toEqual({ state, progress, error })
+    expect(fetchMock).toHaveBeenCalledWith(getApiPath('harvester', '/collect/status/details'), expect.objectContaining({ method: 'GET' }))
+  })
+
+  it.each([
+    { state: 'failed', progress: 10, error: null },
+    { state: 'running', progress: '10', error: null },
+    { state: 'unknown', progress: 10, error: null },
+    { state: 'completed', progress: 101, error: null },
+  ])('rejects invalid status %j', async (payload) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)))
+    await expect(fetchCollectionStatus()).rejects.toMatchObject({ key: 'harvester.invalidProgress' })
+  })
+
+  it.each(['SETTINGS_UNAVAILABLE', 'SETTINGS_INVALID'])('maps %s without exposing server content', (code) => {
+    const error = new ApiRequestError('secret', 503, { detail: { code, message: 'secret' } })
+    expect(getCollectionErrorKey(error)).toBe('harvester.settingsUnavailable')
+  })
+
+  it('maps asynchronous anonymization failure without exposing server content', () => {
+    expect(getCollectionFailureKey('ANONYMIZATION_FAILED')).toBe('harvester.anonymizationFailed')
+    expect(getCollectionFailureKey('OTHER')).toBe('harvester.collectionFailed')
+  })
 })
 
 describe('downloadAssessment', () => {

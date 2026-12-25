@@ -38,6 +38,7 @@ import {
   Select,
   SelectList,
   SelectOption,
+  Switch,
   TextInput,
   Title,
   Tooltip,
@@ -108,6 +109,7 @@ function createEmptyFormState(language: Language): SystemSettingsInput {
     llmProvider: 'openai',
     status: 'active',
     defaultExtractionMethod: 'ml',
+    anonymizeApplicationLogs: true,
   }
 }
 
@@ -121,6 +123,7 @@ function toFormState(settings: SystemSettings): SystemSettingsInput {
     llmProvider: getActiveAiProvider(settings),
     status: settings.status,
     defaultExtractionMethod: settings.defaultExtractionMethod,
+    anonymizeApplicationLogs: settings.anonymizeApplicationLogs,
   }
 }
 
@@ -148,6 +151,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     settings ? toFormState(settings) : createEmptyFormState(language)
   ))
   const [saveError, setSaveError] = useState<UiMessage | null>(null)
+  const [saveSuccess, setSaveSuccess] = useState(false)
   const [llmCredentialAction, setLlmCredentialAction] = useState<CredentialAction>('unchanged')
   const [discoveredModels, setDiscoveredModels] = useState<LlmModelOption[]>([])
   const [isDiscoveringModels, setIsDiscoveringModels] = useState(false)
@@ -397,13 +401,17 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     }
     onSavingChange(true)
     setSaveError(null)
+    setSaveSuccess(false)
 
     try {
-      const created = await persistPendingLogo(await createSystemSettings(buildProviderInput()))
+      const saved = await createSystemSettings(buildProviderInput())
+      onSettingsChange(saved)
+      const created = await persistPendingLogo(saved)
       setFormState(toFormState(created))
       onSettingsChange(created)
-    } catch (error) {
-      setSaveError(toUiMessage(error, 'settings.couldNotSaveDetail'))
+      setSaveSuccess(true)
+    } catch {
+      setSaveError({ key: 'settings.couldNotSaveDetail' })
     } finally {
       onSavingChange(false)
     }
@@ -419,14 +427,22 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     }
     onSavingChange(true)
     setSaveError(null)
+    setSaveSuccess(false)
 
     try {
-      const updated = await persistPendingLogo(await updateSystemSettings(buildProviderInput()))
+      const input: Partial<SystemSettingsInput> = buildProviderInput()
+      if (settings && input.anonymizeApplicationLogs === settings.anonymizeApplicationLogs) {
+        delete input.anonymizeApplicationLogs
+      }
+      const saved = await updateSystemSettings(input)
+      onSettingsChange(saved)
+      const updated = await persistPendingLogo(saved)
       setFormState(toFormState(updated))
       onSettingsChange(updated)
       setIsEditModalOpen(false)
-    } catch (error) {
-      setSaveError(toUiMessage(error, 'settings.couldNotUpdateDetail'))
+      setSaveSuccess(true)
+    } catch {
+      setSaveError({ key: 'settings.couldNotUpdateDetail' })
     } finally {
       onSavingChange(false)
     }
@@ -443,6 +459,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     setValidationMessage(null)
     setIsValidationSuccess(false)
     setSaveError(null)
+    setSaveSuccess(false)
     clearPendingLogo()
     setIsEditModalOpen(true)
   }
@@ -537,6 +554,22 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
 
     return (
       <Grid hasGutter md={6}>
+        <GridItem md={12}>
+          <FormGroup fieldId="settings-anonymize-logs">
+            <Switch
+              id="settings-anonymize-logs"
+              label={t(formState.anonymizeApplicationLogs ? 'settings.anonymizationOn' : 'settings.anonymizationOff')}
+              aria-label={t('settings.anonymizeLogs')}
+              isChecked={formState.anonymizeApplicationLogs}
+              onChange={(_event, checked) => updateFormField('anonymizeApplicationLogs', checked)}
+              aria-describedby="settings-anonymization-warning"
+            />
+            <Alert id="settings-anonymization-warning" isInline variant="warning" title={t('settings.anonymizeLogs')}>
+              {t(formState.anonymizeApplicationLogs ? 'settings.anonymizationEnabledWarning' : 'settings.anonymizationDisabledWarning')}
+              {' '}{t('settings.anonymizationNextCollection')}
+            </Alert>
+          </FormGroup>
+        </GridItem>
         <GridItem>
           <FormGroup label={t('settings.language')} isRequired fieldId="settings-language">
             <FormSelect
@@ -852,13 +885,24 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
         <Divider />
         {renderDetailsGroup('settings-group-audit', 'settings.groupAudit', [
           { term: t('settings.createdAt'), value: renderCreatedAt(current.createdAt) },
+          { term: t('settings.anonymizeLogs'), value: t(current.anonymizeApplicationLogs ? 'settings.anonymizationOn' : 'settings.anonymizationOff') },
         ])}
+        <Alert isInline variant="warning" title={t('settings.anonymizeLogs')}>
+          {t(current.anonymizeApplicationLogs ? 'settings.anonymizationEnabledWarning' : 'settings.anonymizationDisabledWarning')}
+          {' '}{t('settings.anonymizationNextCollection')}
+        </Alert>
       </>
     )
   }
 
   return (
     <PageSection>
+      {saveSuccess ? <Alert isInline variant="success" title={t('settings.saved')} /> : null}
+      {settings && !isEditModalOpen && saveError ? (
+        <Alert isInline variant="danger" title={t('settings.couldNotSave')}>
+          {formatUiMessage(saveError, t)}
+        </Alert>
+      ) : null}
       {!settings ? (
         <Card aria-labelledby="settings-setup-title" className="settings-card">
           <CardHeader>{renderCardTitle('settings-setup-title')}</CardHeader>

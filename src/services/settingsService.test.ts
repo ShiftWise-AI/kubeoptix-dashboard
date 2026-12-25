@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH, SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH, SYSTEM_SETTINGS_XAI_VALIDATE_PATH } from '../config/api'
-import { createSystemSettings, discoverLlmModels, getActiveAiProvider, getLlmProviderDisplay, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings } from './settingsService'
+import { createSystemSettings, discoverLlmModels, fetchSystemSettings, getActiveAiProvider, getLlmProviderDisplay, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings, type SystemSettingsInput } from './settingsService'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe('changing the system language', () => {
   it('updates only the selected language without sending other settings', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'es-ES' }))
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'es-ES', anonymizeApplicationLogs: false }))
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(updateSystemSettings({ language: 'es-ES' })).resolves.toMatchObject({ language: 'es-ES' })
@@ -19,7 +19,7 @@ describe('changing the system language', () => {
   })
 
   it.each([{ language: 'pt-BR' }, {}])('rejects a response that does not confirm the saved language (%j)', async (payload) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)))
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)))
 
     await expect(updateSystemSettings({ language: 'es-ES' })).rejects.toMatchObject({
       name: 'ApiRequestError',
@@ -29,7 +29,7 @@ describe('changing the system language', () => {
 
   describe('provider credentials', () => {
     it('does not send an untouched or masked provider credential', async () => {
-      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'pt-BR' }))
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'pt-BR', anonymizeApplicationLogs: true }))
       vi.stubGlobal('fetch', fetchMock)
 
       await updateSystemSettings({
@@ -83,7 +83,7 @@ describe('changing the system language', () => {
     })
 
     it('sends the selected model when saving settings', async () => {
-      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1' }))
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1', anonymizeApplicationLogs: true }))
       vi.stubGlobal('fetch', fetchMock)
 
       await updateSystemSettings({ llmProvider: 'openai', llmModel: 'gpt-4.1' })
@@ -95,7 +95,7 @@ describe('changing the system language', () => {
     })
 
     it('sends the selected model when creating settings', async () => {
-      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1' }))
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1', anonymizeApplicationLogs: true }))
       vi.stubGlobal('fetch', fetchMock)
 
       await createSystemSettings({
@@ -107,6 +107,7 @@ describe('changing the system language', () => {
         llmApiKeyAction: 'replace',
         status: 'active',
         defaultExtractionMethod: 'ml',
+        anonymizeApplicationLogs: true,
       })
 
       expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
@@ -114,6 +115,50 @@ describe('changing the system language', () => {
         llmModel: 'gpt-4.1',
         llmCredentialAction: 'set',
       })
+    })
+
+    describe('application log anonymization settings', () => {
+        const input: SystemSettingsInput = {
+          language: 'pt-BR',
+          cursorModel: '',
+          llmModel: '',
+          status: 'active',
+          defaultExtractionMethod: 'ml',
+          anonymizeApplicationLogs: true,
+        }
+
+        it.each([true, false])('creates, edits and reloads the API value %s', async (value) => {
+          let stored = { ...input, anonymizeApplicationLogs: value }
+          const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+            if (init.body && typeof init.body === 'string') {
+              stored = { ...stored, ...JSON.parse(init.body) }
+            }
+            return Response.json(stored)
+          })
+          vi.stubGlobal('fetch', fetchMock)
+
+          await expect(createSystemSettings({ ...input, anonymizeApplicationLogs: value })).resolves.toMatchObject({ anonymizeApplicationLogs: value })
+          await expect(updateSystemSettings({ anonymizeApplicationLogs: !value })).resolves.toMatchObject({ anonymizeApplicationLogs: !value })
+          await updateSystemSettings({ language: 'en-US' })
+          await expect(fetchSystemSettings()).resolves.toMatchObject({ anonymizeApplicationLogs: !value })
+          expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({ anonymizeApplicationLogs: value })
+          expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ anonymizeApplicationLogs: !value })
+          expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({ language: 'en-US' })
+        })
+
+        it.each([{}, { anonymizeApplicationLogs: null }, { anonymizeApplicationLogs: 'false' }])(
+          'rejects a missing or invalid saved value: %j', async (payload) => {
+            vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)))
+            await expect(fetchSystemSettings()).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+            await expect(createSystemSettings(input)).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+            await expect(updateSystemSettings({ anonymizeApplicationLogs: false })).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+          },
+        )
+
+        it('uses the returned value rather than the requested value', async () => {
+          vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ anonymizeApplicationLogs: true })))
+          await expect(updateSystemSettings({ anonymizeApplicationLogs: false })).resolves.toMatchObject({ anonymizeApplicationLogs: true })
+        })
     })
   })
 

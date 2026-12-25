@@ -34,6 +34,7 @@ export type SystemSettings = {
   llmCredentialState?: 'configured' | 'missing' | 'rotated'
   status: SettingsStatus
   defaultExtractionMethod: ExtractionMethod
+  anonymizeApplicationLogs: boolean
   hasLogo: boolean
   createdAt: string
 }
@@ -48,6 +49,7 @@ export type SystemSettingsInput = {
   llmApiKeyAction?: CredentialAction
   status: SettingsStatus
   defaultExtractionMethod: ExtractionMethod
+  anonymizeApplicationLogs: boolean
 }
 
 export type LlmModelOption = {
@@ -150,13 +152,21 @@ function sanitizeCredentialFields(input: Partial<SystemSettingsInput>): Partial<
 export async function fetchSystemSettings(): Promise<SystemSettings | null> {
   try {
     const result = await executeRequest('GET', SYSTEM_SETTINGS_PATH)
-    return result.payload as SystemSettings
+    return requireAnonymizationSetting(result.payload, result.statusCode)
   } catch (error) {
     if (error instanceof ApiRequestError && error.statusCode === 404) {
       return null
     }
     throw error
   }
+}
+
+function requireAnonymizationSetting(payload: unknown, statusCode: number): SystemSettings {
+  if (typeof payload !== 'object' || payload === null
+    || !('anonymizeApplicationLogs' in payload) || typeof payload.anonymizeApplicationLogs !== 'boolean') {
+    throw new ApiRequestError('Invalid anonymization setting.', statusCode, null, 'invalidResponse')
+  }
+  return payload as SystemSettings
 }
 
 // Lightweight check used to decide the initial screen without loading full settings.
@@ -175,7 +185,7 @@ export async function fetchSystemSettingsExists(): Promise<boolean> {
 // Used when no record exists yet: creates the single system settings record.
 export async function createSystemSettings(input: SystemSettingsInput): Promise<SystemSettings> {
   const result = await executeRequest('PUT', SYSTEM_SETTINGS_PATH, sanitizeCredentialFields(input) as Record<string, unknown>)
-  return result.payload as SystemSettings
+  return requireAnonymizationSetting(result.payload, result.statusCode)
 }
 
 // Used when a record already exists: partially updates the system settings record.
@@ -186,6 +196,9 @@ export async function updateSystemSettings(input: Partial<SystemSettingsInput>):
     typeof payload !== 'object' || payload === null || !('language' in payload) || payload.language !== input.language
   )) {
     throw new ApiRequestError('The API did not confirm the requested language.', statusCode, null, 'invalidResponse')
+  }
+  if (input.anonymizeApplicationLogs !== undefined || input.language !== undefined) {
+    return requireAnonymizationSetting(payload, statusCode)
   }
   return payload as SystemSettings
 }
@@ -360,7 +373,7 @@ export async function uploadSystemLogo(file: File): Promise<SystemSettings> {
     )
   }
 
-  return JSON.parse(text) as SystemSettings
+  return requireAnonymizationSetting(JSON.parse(text), response.status)
 }
 
 export async function deleteSystemLogo(): Promise<void> {

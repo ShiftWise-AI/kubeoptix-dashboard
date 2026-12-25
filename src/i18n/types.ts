@@ -100,6 +100,9 @@ export type TranslationDictionary = {
   'harvester.runCollection': string
   'harvester.deleteAllData': string
   'harvester.collectFailed': string
+  'harvester.collectionFailed': string
+  'harvester.settingsUnavailable': string
+  'harvester.anonymizationFailed': string
   'harvester.deleteFailed': string
   'harvester.noActiveCollection': string
   'harvester.noActiveCollectionBody': string
@@ -178,6 +181,13 @@ export type TranslationDictionary = {
   'settings.editModalTitle': string
   'settings.saveChanges': string
   'settings.language': string
+  'settings.anonymizeLogs': string
+  'settings.anonymizationOn': string
+  'settings.anonymizationOff': string
+  'settings.anonymizationEnabledWarning': string
+  'settings.anonymizationDisabledWarning': string
+  'settings.anonymizationNextCollection': string
+  'settings.saved': string
   'settings.cursorApiKey': string
   'settings.cursorModel': string
   'settings.llmApiKey': string
