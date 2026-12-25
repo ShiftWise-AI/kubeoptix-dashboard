@@ -18,6 +18,7 @@ export class ApiRequestError extends Error {
 export type ApiResult = {
   statusCode: number
   payload: unknown
+  headers: Headers
 }
 
 export type RequestOptions = {
@@ -89,5 +90,5 @@ export async function executeRequest(
     )
   }
 
-  return { statusCode: response.status, payload }
+  return { statusCode: response.status, payload, headers: response.headers }
 }

@@ -185,10 +185,10 @@ describe('changing the system language', () => {
         ],
       })))
 
-      await expect(discoverLlmModels('openai')).resolves.toEqual([
+      await expect(discoverLlmModels('openai')).resolves.toEqual({ models: [
         { id: 'gpt-4.1', name: 'GPT 4.1', capabilities: undefined, enabled: undefined, status: undefined },
         { id: 'gpt-4o-mini' },
-      ])
+      ], inconclusive: 0 })
     })
 
     it('sends the explicitly selected provider and unsaved credential to discovery', async () => {
@@ -210,7 +210,7 @@ describe('changing the system language', () => {
       })))
 
       const discovered = await discoverLlmModels('openai', 'test-key')
-      expect(discovered.map((model) => model.id)).toEqual(models.map((model) => model.id))
+      expect(discovered.models.map((model) => model.id)).toEqual(models.map((model) => model.id))
     })
 
     it('filters Gemini models without generation support', async () => {
@@ -221,9 +221,9 @@ describe('changing the system language', () => {
         ],
       })))
 
-      await expect(discoverLlmModels('gemini', 'secret')).resolves.toMatchObject([
+      await expect(discoverLlmModels('gemini', 'secret')).resolves.toMatchObject({ models: [
         { id: 'gemini-usable' },
-      ])
+      ] })
     })
 
     it.each(['openai', 'gemini', 'anthropic', 'xai'] as const)(
@@ -242,7 +242,7 @@ describe('changing the system language', () => {
         })))
 
         const models = await discoverLlmModels(provider)
-        expect(models.map((model) => model.id)).toEqual([
+        expect(models.models.map((model) => model.id)).toEqual([
           'gpt-4o-mini', 'gemini-2.5-pro', 'claude-sonnet-4-5', 'grok-4',
           'future-model', 'ft:gpt-4o-mini:company:audio:123',
         ])
@@ -251,7 +251,23 @@ describe('changing the system language', () => {
 
     it('returns an empty discovery list for a provider without discovery support', async () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ models: [] })))
-      await expect(discoverLlmModels('xai')).resolves.toEqual([])
+      await expect(discoverLlmModels('xai')).resolves.toEqual({ models: [], inconclusive: 0 })
+    })
+
+    it('reports inconclusive checks while keeping confirmed models', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(['gemini-good'], {
+        headers: { 'X-LLM-Discovery-Inconclusive': '2' },
+      })))
+      await expect(discoverLlmModels('gemini')).resolves.toEqual({
+        models: [{ id: 'gemini-good' }], inconclusive: 2,
+      })
+    })
+
+    it('rejects a malformed inconclusive count', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([], {
+        headers: { 'X-LLM-Discovery-Inconclusive': 'invalid' },
+      })))
+      await expect(discoverLlmModels('gemini')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
     })
 
     it('sends model IDs and the unsaved credential for OpenAI validation', async () => {

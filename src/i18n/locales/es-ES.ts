@@ -216,6 +216,7 @@ const esES: TranslationDictionary = {
   'settings.openAiValidationUnavailable': 'El servicio de configuración no ofrece la validación de modelos OpenAI. Actualice el servicio para habilitar la prueba.',
   'settings.modelDiscoveryFailed': 'No se pudieron descubrir modelos. Compruebe la credencial e inténtelo de nuevo.',
   'settings.modelDiscoveryEmpty': 'No se devolvió ningún modelo utilizable. Compruebe la credencial e inténtelo de nuevo.',
+  'settings.modelDiscoveryIncomplete': 'No se pudieron confirmar {count} modelo(s). Solo se muestran los modelos confirmados. Inténtelo de nuevo.',
   'settings.validateConnection': 'Probar conexión',
   'settings.validationTitle': 'Validación de conexión',
   'settings.validationSuccess': 'El proveedor, la credencial y el modelo superaron la validación.',

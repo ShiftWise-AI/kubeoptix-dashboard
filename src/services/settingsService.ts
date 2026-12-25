@@ -60,6 +60,11 @@ export type LlmModelOption = {
   status?: string
 }
 
+export type LlmDiscoveryResult = {
+  models: LlmModelOption[]
+  inconclusive: number
+}
+
 export type LlmValidationResult = {
   valid: boolean
   inconclusive?: boolean
@@ -206,12 +211,12 @@ export async function updateSystemSettings(input: Partial<SystemSettingsInput>):
 export async function discoverLlmModels(
   provider: AiProvider,
   credential?: string,
-): Promise<LlmModelOption[]> {
+): Promise<LlmDiscoveryResult> {
   const body: Record<string, unknown> = { provider }
   if (credential && !isMaskedCredential(credential)) {
     body.credential = credential
   }
-  const { payload } = await executeRequest(
+  const { payload, headers, statusCode } = await executeRequest(
     'POST',
     SYSTEM_SETTINGS_LLM_MODELS_PATH,
     body,
@@ -220,10 +225,14 @@ export async function discoverLlmModels(
     ? payload
     : typeof payload === 'object' && payload !== null && 'models' in payload
       ? (payload as { models: unknown }).models
-      : []
-  if (!Array.isArray(raw)) return []
+      : null
+  if (!Array.isArray(raw)) throw new ApiRequestError('Invalid model discovery response.', statusCode, payload, 'invalidResponse')
+  const count = headers.get('X-LLM-Discovery-Inconclusive')
+  if (count !== null && !/^(0|[1-9]\d*)$/.test(count)) {
+    throw new ApiRequestError('Invalid model discovery response.', statusCode, payload, 'invalidResponse')
+  }
 
-  return raw.flatMap((item): LlmModelOption[] => {
+  const models = raw.flatMap((item): LlmModelOption[] => {
     if (typeof item === 'string') return [{ id: item }]
     if (typeof item !== 'object' || item === null) return []
     const model = item as Record<string, unknown>
@@ -253,6 +262,7 @@ export async function discoverLlmModels(
     }
     return true
   })
+  return { models, inconclusive: count === null ? 0 : Number(count) }
 }
 
 export async function validateLlmConnection(

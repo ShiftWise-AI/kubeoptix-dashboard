@@ -225,6 +225,7 @@ export type TranslationDictionary = {
   'settings.openAiValidationUnavailable': string
   'settings.modelDiscoveryFailed': string
   'settings.modelDiscoveryEmpty': string
+  'settings.modelDiscoveryIncomplete': string
   'settings.validateConnection': string
   'settings.validationTitle': string
   'settings.validationSuccess': string

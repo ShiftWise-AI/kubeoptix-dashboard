@@ -205,10 +205,11 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     const timeoutId = window.setTimeout(() => {
       void (async () => {
         try {
-          const models = await discoverLlmModels(provider, credential)
+          const { models, inconclusive } = await discoverLlmModels(provider, credential)
           if (!active) return
           setDiscoveredModels(models)
-          if (models.length === 0) setDiscoveryError({ key: 'settings.modelDiscoveryEmpty' })
+          if (inconclusive > 0) setDiscoveryError({ key: 'settings.modelDiscoveryIncomplete', params: { count: inconclusive } })
+          else if (models.length === 0) setDiscoveryError({ key: 'settings.modelDiscoveryEmpty' })
         } catch (error) {
           if (active) setDiscoveryError(toUiMessage(error, 'settings.modelDiscoveryFailed'))
         } finally {
