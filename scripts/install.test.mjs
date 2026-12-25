@@ -29,6 +29,10 @@ else
 fi
 `)
     writeFileSync(join(directory, 'oc'), `#!/usr/bin/env bash
+if [[ "$1" == "apply" ]]; then
+  cat >/dev/null
+  exit 0
+fi
 case "$1 $2" in
   "get buildconfig/"*)
     if [[ "$*" == *lastVersion* ]]; then echo 1; else echo kubeoptix-dashboard:1.0.0; fi ;;
