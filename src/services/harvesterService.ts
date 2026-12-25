@@ -1,6 +1,41 @@
 import { getApiPath } from '../config/api'
 import type { TranslationKey } from '../i18n/types'
-import { ApiRequestError } from './httpClient'
+import { LocalizedError } from '../utils/uiMessage'
+import { ApiRequestError, executeRequest } from './httpClient'
+
+export type CollectionStatus = {
+  state: 'idle' | 'running' | 'completed' | 'failed'
+  progress: number
+  error: { code: string; message: string } | null
+}
+
+export async function fetchCollectionStatus(): Promise<CollectionStatus> {
+  const { payload } = await executeRequest('GET', getApiPath('harvester', '/collect/status/details'), undefined, { timeoutMs: 10000 })
+  if (typeof payload !== 'object' || payload === null
+    || !('state' in payload) || !['idle', 'running', 'completed', 'failed'].includes(String(payload.state))
+    || !('progress' in payload) || typeof payload.progress !== 'number'
+    || !Number.isInteger(payload.progress) || payload.progress < 0 || payload.progress > 100
+    || !('error' in payload)
+    || (payload.state === 'failed' && (typeof payload.error !== 'object' || payload.error === null
+      || !('code' in payload.error) || typeof payload.error.code !== 'string'
+      || !('message' in payload.error) || typeof payload.error.message !== 'string'))
+    || (payload.state !== 'failed' && payload.error !== null)) {
+    throw new LocalizedError('harvester.invalidProgress')
+  }
+  return payload as CollectionStatus
+}
+
+export function getCollectionErrorKey(error: unknown): TranslationKey | null {
+  if (!(error instanceof ApiRequestError)) return null
+  const code = getDownloadErrorDetail(error.payload).code
+  return code === 'SETTINGS_UNAVAILABLE' || code === 'SETTINGS_INVALID'
+    ? 'harvester.settingsUnavailable'
+    : null
+}
+
+export function getCollectionFailureKey(code: string): TranslationKey {
+  return code === 'ANONYMIZATION_FAILED' ? 'harvester.anonymizationFailed' : 'harvester.collectionFailed'
+}
 
 export interface AssessmentArchive {
   blob: Blob

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH, SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH, SYSTEM_SETTINGS_LLM_VALIDATE_PATH, SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH, SYSTEM_SETTINGS_PATH, SYSTEM_SETTINGS_XAI_VALIDATE_PATH } from '../config/api'
-import { createSystemSettings, discoverLlmModels, getActiveAiProvider, getLlmProviderDisplay, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings } from './settingsService'
+import { createSystemSettings, discoverLlmModels, fetchSystemSettings, getActiveAiProvider, getLlmProviderDisplay, updateSystemSettings, validateLlmConnection, validateOpenAiModels, type SystemSettings, type SystemSettingsInput } from './settingsService'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe('changing the system language', () => {
   it('updates only the selected language without sending other settings', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'es-ES' }))
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'es-ES', anonymizeApplicationLogs: false }))
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(updateSystemSettings({ language: 'es-ES' })).resolves.toMatchObject({ language: 'es-ES' })
@@ -19,7 +19,7 @@ describe('changing the system language', () => {
   })
 
   it.each([{ language: 'pt-BR' }, {}])('rejects a response that does not confirm the saved language (%j)', async (payload) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)))
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)))
 
     await expect(updateSystemSettings({ language: 'es-ES' })).rejects.toMatchObject({
       name: 'ApiRequestError',
@@ -29,7 +29,7 @@ describe('changing the system language', () => {
 
   describe('provider credentials', () => {
     it('does not send an untouched or masked provider credential', async () => {
-      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'pt-BR' }))
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', language: 'pt-BR', anonymizeApplicationLogs: true }))
       vi.stubGlobal('fetch', fetchMock)
 
       await updateSystemSettings({
@@ -83,7 +83,7 @@ describe('changing the system language', () => {
     })
 
     it('sends the selected model when saving settings', async () => {
-      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1' }))
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1', anonymizeApplicationLogs: true }))
       vi.stubGlobal('fetch', fetchMock)
 
       await updateSystemSettings({ llmProvider: 'openai', llmModel: 'gpt-4.1' })
@@ -95,7 +95,7 @@ describe('changing the system language', () => {
     })
 
     it('sends the selected model when creating settings', async () => {
-      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1' }))
+      const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'settings-1', llmModel: 'gpt-4.1', anonymizeApplicationLogs: true }))
       vi.stubGlobal('fetch', fetchMock)
 
       await createSystemSettings({
@@ -107,6 +107,7 @@ describe('changing the system language', () => {
         llmApiKeyAction: 'replace',
         status: 'active',
         defaultExtractionMethod: 'ml',
+        anonymizeApplicationLogs: true,
       })
 
       expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
@@ -114,6 +115,50 @@ describe('changing the system language', () => {
         llmModel: 'gpt-4.1',
         llmCredentialAction: 'set',
       })
+    })
+
+    describe('application log anonymization settings', () => {
+        const input: SystemSettingsInput = {
+          language: 'pt-BR',
+          cursorModel: '',
+          llmModel: '',
+          status: 'active',
+          defaultExtractionMethod: 'ml',
+          anonymizeApplicationLogs: true,
+        }
+
+        it.each([true, false])('creates, edits and reloads the API value %s', async (value) => {
+          let stored = { ...input, anonymizeApplicationLogs: value }
+          const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+            if (init.body && typeof init.body === 'string') {
+              stored = { ...stored, ...JSON.parse(init.body) }
+            }
+            return Response.json(stored)
+          })
+          vi.stubGlobal('fetch', fetchMock)
+
+          await expect(createSystemSettings({ ...input, anonymizeApplicationLogs: value })).resolves.toMatchObject({ anonymizeApplicationLogs: value })
+          await expect(updateSystemSettings({ anonymizeApplicationLogs: !value })).resolves.toMatchObject({ anonymizeApplicationLogs: !value })
+          await updateSystemSettings({ language: 'en-US' })
+          await expect(fetchSystemSettings()).resolves.toMatchObject({ anonymizeApplicationLogs: !value })
+          expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({ anonymizeApplicationLogs: value })
+          expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ anonymizeApplicationLogs: !value })
+          expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({ language: 'en-US' })
+        })
+
+        it.each([{}, { anonymizeApplicationLogs: null }, { anonymizeApplicationLogs: 'false' }])(
+          'rejects a missing or invalid saved value: %j', async (payload) => {
+            vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json(payload)))
+            await expect(fetchSystemSettings()).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+            await expect(createSystemSettings(input)).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+            await expect(updateSystemSettings({ anonymizeApplicationLogs: false })).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+          },
+        )
+
+        it('uses the returned value rather than the requested value', async () => {
+          vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ anonymizeApplicationLogs: true })))
+          await expect(updateSystemSettings({ anonymizeApplicationLogs: false })).resolves.toMatchObject({ anonymizeApplicationLogs: true })
+        })
     })
   })
 
@@ -140,10 +185,10 @@ describe('changing the system language', () => {
         ],
       })))
 
-      await expect(discoverLlmModels('openai')).resolves.toEqual([
+      await expect(discoverLlmModels('openai')).resolves.toEqual({ models: [
         { id: 'gpt-4.1', name: 'GPT 4.1', capabilities: undefined, enabled: undefined, status: undefined },
         { id: 'gpt-4o-mini' },
-      ])
+      ], inconclusive: 0 })
     })
 
     it('sends the explicitly selected provider and unsaved credential to discovery', async () => {
@@ -165,7 +210,7 @@ describe('changing the system language', () => {
       })))
 
       const discovered = await discoverLlmModels('openai', 'test-key')
-      expect(discovered.map((model) => model.id)).toEqual(models.map((model) => model.id))
+      expect(discovered.models.map((model) => model.id)).toEqual(models.map((model) => model.id))
     })
 
     it('filters Gemini models without generation support', async () => {
@@ -176,9 +221,9 @@ describe('changing the system language', () => {
         ],
       })))
 
-      await expect(discoverLlmModels('gemini', 'secret')).resolves.toMatchObject([
+      await expect(discoverLlmModels('gemini', 'secret')).resolves.toMatchObject({ models: [
         { id: 'gemini-usable' },
-      ])
+      ] })
     })
 
     it.each(['openai', 'gemini', 'anthropic', 'xai'] as const)(
@@ -197,7 +242,7 @@ describe('changing the system language', () => {
         })))
 
         const models = await discoverLlmModels(provider)
-        expect(models.map((model) => model.id)).toEqual([
+        expect(models.models.map((model) => model.id)).toEqual([
           'gpt-4o-mini', 'gemini-2.5-pro', 'claude-sonnet-4-5', 'grok-4',
           'future-model', 'ft:gpt-4o-mini:company:audio:123',
         ])
@@ -206,7 +251,23 @@ describe('changing the system language', () => {
 
     it('returns an empty discovery list for a provider without discovery support', async () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ models: [] })))
-      await expect(discoverLlmModels('xai')).resolves.toEqual([])
+      await expect(discoverLlmModels('xai')).resolves.toEqual({ models: [], inconclusive: 0 })
+    })
+
+    it('reports inconclusive checks while keeping confirmed models', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(['gemini-good'], {
+        headers: { 'X-LLM-Discovery-Inconclusive': '2' },
+      })))
+      await expect(discoverLlmModels('gemini')).resolves.toEqual({
+        models: [{ id: 'gemini-good' }], inconclusive: 2,
+      })
+    })
+
+    it('rejects a malformed inconclusive count', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([], {
+        headers: { 'X-LLM-Discovery-Inconclusive': 'invalid' },
+      })))
+      await expect(discoverLlmModels('gemini')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
     })
 
     it('sends model IDs and the unsaved credential for OpenAI validation', async () => {

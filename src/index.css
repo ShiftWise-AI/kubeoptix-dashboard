@@ -449,6 +449,11 @@ body {
   margin-block: var(--pf-t--global--spacer--md);
 }
 
+.settings-anonymization-notice,
+.settings-anonymization-actions {
+  margin-block-start: var(--pf-t--global--spacer--md);
+}
+
 .section-title {
   display: flex;
   align-items: center;

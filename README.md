@@ -308,7 +308,7 @@ The project includes a Helm chart in `helm/kubeoptix-dashboard` that creates:
 - a `Service` and an HTTPS `Route` with HTTP-to-HTTPS redirection;
 - a `ValidatingAdmissionPolicy` and binding that prevent scaling below one replica.
 
-The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, verifies the pushed image digest, and then installs the workload resources with the immutable image reference. It explicitly restarts the StatefulSet (even when the image digest is unchanged), waits for the rollout, and checks the running image digest before cleanup. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
+The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, verifies the pushed image digest, and then installs the workload resources with the immutable image reference. Helm uses client-side updates for this installation to avoid server-side field ownership conflicts with OpenShift image updates. It explicitly restarts the StatefulSet (even when the image digest is unchanged), waits for the rollout, and checks the running image digest before cleanup. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
 
 ### OpenShift authentication
 
@@ -318,6 +318,7 @@ cluster's native OAuth flow and forwards only identity headers to the dashboard.
 The dashboard never receives or stores the user's password or token.
 Because the Route uses `edge` TLS termination, the proxy serves HTTP internally on
 port 4180 and keeps its HTTPS listener disabled.
+The proxy and Route allow up to three minutes for upstream responses, including model discovery.
 If the cluster version does not provide the default tag configured in the chart,
 set `oauthProxy.image` to an `origin-oauth-proxy` image compatible with the
 OpenShift version before deployment.
@@ -326,6 +327,7 @@ Configure the public Route host so that the OAuth callback can be validated:
 
 ```bash
 helm upgrade --install kubeoptix-dashboard helm/kubeoptix-dashboard \
+  --server-side=false \
   --set-file environmentFile=.env.openshift \
   --set oauthProxy.routeHost=kubeoptix-dashboard-shiftwise-ai.apps.example.com
 ```
@@ -365,6 +367,7 @@ The script requires `helm` and `oc`, access to the target OpenShift cluster, per
 helm upgrade --install kubeoptix-dashboard helm/kubeoptix-dashboard \
   --namespace shiftwise-ai \
   --create-namespace \
+  --server-side=false \
   --set-file environmentFile=.env.openshift \
   --set buildOnly=false
 ```

@@ -66,7 +66,7 @@ import {
 import { ApiRequestError, executeRequest } from './services/httpClient'
 import { runAnalysis, type AnalysisMode } from './services/analysisService'
 import { fetchAuthSession, logout, type AuthSession } from './services/authService'
-import { downloadAssessment, getAssessmentDownloadErrorKey } from './services/harvesterService'
+import { downloadAssessment, fetchCollectionStatus, getAssessmentDownloadErrorKey, getCollectionErrorKey, getCollectionFailureKey } from './services/harvesterService'
 import { isAssessmentFilesAccessDisabled } from './assessmentFilesState'
 import { formatUiMessage, hasMessageKey, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { useColorScheme } from './theme/colorScheme'
@@ -120,7 +120,6 @@ function useAutoDismissMessage(message: UiMessage | string | null, clearMessage:
 }
 
 const HARVESTER_COLLECT_PATH = getApiPath('harvester', '/collect')
-const HARVESTER_COLLECT_STATUS_PATH = getApiPath('harvester', '/collect/status')
 const HARVESTER_CLEANUP_PATH = getApiPath('harvester', '/assessment')
 const HARVESTER_ASSESSMENT_PATH = getApiPath('harvester', '/assessment')
 const HARVESTER_NAMESPACES_PATH = getApiPath('harvester', '/namespaces')
@@ -707,9 +706,9 @@ function App() {
         if (!settings) {
           setActiveMenu('configurations')
         }
-      } catch (error) {
+      } catch {
         if (active) {
-          setSystemSettingsState({ status: 'error', error: toUiMessage(error, 'settings.couldNotLoadDetail') })
+          setSystemSettingsState({ status: 'error', error: { key: 'settings.couldNotLoadDetail' } })
         }
       }
     })()
@@ -729,8 +728,8 @@ function App() {
 
     setIsSavingLanguage(true)
     try {
-      await updateSystemSettings({ language: nextLanguage })
-      setSystemSettingsState({ status: 'ready', settings: { ...systemSettings, language: nextLanguage } })
+      const updated = await updateSystemSettings({ language: nextLanguage })
+      setSystemSettingsState({ status: 'ready', settings: updated })
     } catch (error) {
       setLanguage(language)
       setLanguageSaveError(toUiMessage(error, 'common.unknownRequestError'))
@@ -822,20 +821,33 @@ function App() {
 
     let isActive = true
     let pollingTimeout: number | undefined
+    let consecutiveFailures = 0
 
     async function pollCollectionStatus() {
       try {
-        const result = await executeRequest('GET', HARVESTER_COLLECT_STATUS_PATH)
-        const progress = normalizeCollectionProgress(result.payload)
+        const status = await fetchCollectionStatus()
 
         if (!isActive) {
           return
         }
 
-        setCollectionProgress(progress)
+        consecutiveFailures = 0
+        setCollectionProgress(status.progress)
         setCollectionStatusError(null)
 
-        if (progress >= 100) {
+        if (status.state === 'failed' || status.state === 'idle') {
+          setIsCollectionStatusPolling(false)
+          setIsCollectionInProgress(false)
+          setHasCollectionStarted(false)
+          setHasCollectionSucceeded(false)
+          setCollectResponse({ pending: false, statusCode: null, payload: null,
+            error: { key: status.error ? getCollectionFailureKey(status.error.code) : 'harvester.collectionFailed' } })
+          setAssessmentTree([])
+          setAvailableAnalyzerNamespaces([])
+          return
+        }
+
+        if (status.state === 'completed') {
           setIsCollectionStatusPolling(false)
           setIsCollectionInProgress(false)
           setHasCollectionSucceeded(true)
@@ -848,12 +860,20 @@ function App() {
           void loadAnalyzerNamespaces()
           return
         }
-      } catch (error) {
+      } catch {
         if (!isActive) {
           return
         }
 
-        setCollectionStatusError(toUiMessage(error, 'harvester.couldNotRetrieveStatus'))
+        consecutiveFailures += 1
+        if (consecutiveFailures >= 3) {
+          setIsCollectionStatusPolling(false)
+          setIsCollectionInProgress(false)
+          setHasCollectionStarted(false)
+          setCollectResponse({ pending: false, statusCode: null, payload: null, error: { key: 'harvester.couldNotRetrieveStatus' } })
+          return
+        }
+        setCollectionStatusError({ key: 'harvester.couldNotRetrieveStatus' })
       }
 
       pollingTimeout = window.setTimeout(pollCollectionStatus, 2000)
@@ -1068,7 +1088,7 @@ function App() {
     }))
 
     try {
-      const result = await executeRequest('POST', HARVESTER_COLLECT_PATH, requestBody)
+      const result = await executeRequest('POST', HARVESTER_COLLECT_PATH, requestBody, { timeoutMs: 30000 })
       setCollectResponse({
         pending: true,
         statusCode: result.statusCode,
@@ -1095,7 +1115,7 @@ function App() {
         pending: false,
         statusCode: null,
         payload: null,
-        error: toUiMessage(error, 'common.unknownRequestError'),
+        error: { key: getCollectionErrorKey(error) ?? 'harvester.collectionFailed' },
       })
     }
   }
@@ -1412,7 +1432,7 @@ function App() {
                       <Alert isInline variant="info" title={formatUiMessage(collectResponse.error, t)} />
                     ) : null
                   ) : collectResponse.error ? (
-                    <Alert isInline variant="danger" title={t('harvester.collectFailed')}>
+                    <Alert isInline variant="danger" title={t(hasMessageKey(collectResponse.error, 'harvester.settingsUnavailable') ? 'harvester.collectFailed' : 'harvester.collectionFailed')}>
                       {formatUiMessage(collectResponse.error, t)}
                     </Alert>
                   ) : null}

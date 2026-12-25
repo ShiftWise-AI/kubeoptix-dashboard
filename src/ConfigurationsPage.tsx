@@ -38,6 +38,7 @@ import {
   Select,
   SelectList,
   SelectOption,
+  Switch,
   TextInput,
   Title,
   Tooltip,
@@ -108,6 +109,7 @@ function createEmptyFormState(language: Language): SystemSettingsInput {
     llmProvider: 'openai',
     status: 'active',
     defaultExtractionMethod: 'ml',
+    anonymizeApplicationLogs: false,
   }
 }
 
@@ -121,6 +123,7 @@ function toFormState(settings: SystemSettings): SystemSettingsInput {
     llmProvider: getActiveAiProvider(settings),
     status: settings.status,
     defaultExtractionMethod: settings.defaultExtractionMethod,
+    anonymizeApplicationLogs: settings.anonymizeApplicationLogs,
   }
 }
 
@@ -148,6 +151,8 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     settings ? toFormState(settings) : createEmptyFormState(language)
   ))
   const [saveError, setSaveError] = useState<UiMessage | null>(null)
+  const [saveSuccess, setSaveSuccess] = useState(false)
+  const [isAnonymizationConfirmationOpen, setIsAnonymizationConfirmationOpen] = useState(false)
   const [llmCredentialAction, setLlmCredentialAction] = useState<CredentialAction>('unchanged')
   const [discoveredModels, setDiscoveredModels] = useState<LlmModelOption[]>([])
   const [isDiscoveringModels, setIsDiscoveringModels] = useState(false)
@@ -200,10 +205,11 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     const timeoutId = window.setTimeout(() => {
       void (async () => {
         try {
-          const models = await discoverLlmModels(provider, credential)
+          const { models, inconclusive } = await discoverLlmModels(provider, credential)
           if (!active) return
           setDiscoveredModels(models)
-          if (models.length === 0) setDiscoveryError({ key: 'settings.modelDiscoveryEmpty' })
+          if (inconclusive > 0) setDiscoveryError({ key: 'settings.modelDiscoveryIncomplete', params: { count: inconclusive } })
+          else if (models.length === 0) setDiscoveryError({ key: 'settings.modelDiscoveryEmpty' })
         } catch (error) {
           if (active) setDiscoveryError(toUiMessage(error, 'settings.modelDiscoveryFailed'))
         } finally {
@@ -390,20 +396,24 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
 
   async function handleCreateSubmit(event: FormEvent) {
     event.preventDefault()
-    if (isSaving) return
+    if (isSaving || isAnonymizationConfirmationOpen) return
     if (llmCredentialAction === 'replace' && !formState.llmModel.trim()) {
       setSaveError({ key: 'settings.validationMissingModel' })
       return
     }
     onSavingChange(true)
     setSaveError(null)
+    setSaveSuccess(false)
 
     try {
-      const created = await persistPendingLogo(await createSystemSettings(buildProviderInput()))
+      const saved = await createSystemSettings(buildProviderInput())
+      onSettingsChange(saved)
+      const created = await persistPendingLogo(saved)
       setFormState(toFormState(created))
       onSettingsChange(created)
-    } catch (error) {
-      setSaveError(toUiMessage(error, 'settings.couldNotSaveDetail'))
+      setSaveSuccess(true)
+    } catch {
+      setSaveError({ key: 'settings.couldNotSaveDetail' })
     } finally {
       onSavingChange(false)
     }
@@ -411,7 +421,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
 
   async function handleUpdateSubmit(event: FormEvent) {
     event.preventDefault()
-    if (isSaving || isSavingLanguage || isRemovingLogo) return
+    if (isSaving || isSavingLanguage || isRemovingLogo || isAnonymizationConfirmationOpen) return
     if ((llmCredentialAction === 'replace' || formState.llmProvider !== (settings && getActiveAiProvider(settings)))
       && !formState.llmModel.trim()) {
       setSaveError({ key: 'settings.validationMissingModel' })
@@ -419,14 +429,22 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     }
     onSavingChange(true)
     setSaveError(null)
+    setSaveSuccess(false)
 
     try {
-      const updated = await persistPendingLogo(await updateSystemSettings(buildProviderInput()))
+      const input: Partial<SystemSettingsInput> = buildProviderInput()
+      if (settings && input.anonymizeApplicationLogs === settings.anonymizeApplicationLogs) {
+        delete input.anonymizeApplicationLogs
+      }
+      const saved = await updateSystemSettings(input)
+      onSettingsChange(saved)
+      const updated = await persistPendingLogo(saved)
       setFormState(toFormState(updated))
       onSettingsChange(updated)
       setIsEditModalOpen(false)
-    } catch (error) {
-      setSaveError(toUiMessage(error, 'settings.couldNotUpdateDetail'))
+      setSaveSuccess(true)
+    } catch {
+      setSaveError({ key: 'settings.couldNotUpdateDetail' })
     } finally {
       onSavingChange(false)
     }
@@ -443,6 +461,8 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     setValidationMessage(null)
     setIsValidationSuccess(false)
     setSaveError(null)
+    setSaveSuccess(false)
+    setIsAnonymizationConfirmationOpen(false)
     clearPendingLogo()
     setIsEditModalOpen(true)
   }
@@ -537,6 +557,41 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
 
     return (
       <Grid hasGutter md={6}>
+        <GridItem md={12}>
+          <FormGroup label={t('settings.anonymizeLogs')} fieldId="settings-anonymize-logs">
+            <Switch
+              id="settings-anonymize-logs"
+              label={t(formState.anonymizeApplicationLogs ? 'settings.anonymizationOn' : 'settings.anonymizationOff')}
+              aria-label={t('settings.anonymizeLogs')}
+              isChecked={formState.anonymizeApplicationLogs}
+              onChange={(_event, checked) => {
+                if (checked) setIsAnonymizationConfirmationOpen(true)
+                else updateFormField('anonymizeApplicationLogs', false)
+              }}
+              aria-describedby="settings-anonymization-warning"
+            />
+            <div className="settings-anonymization-notice" aria-live="polite">
+              <Alert id="settings-anonymization-warning" isInline variant="warning" title={t('settings.anonymizeLogs')}>
+                {t(isAnonymizationConfirmationOpen || formState.anonymizeApplicationLogs
+                  ? 'settings.anonymizationEnabledWarning' : 'settings.anonymizationDisabledWarning')}
+                {' '}{t('settings.anonymizationNextCollection')}
+                {isAnonymizationConfirmationOpen ? (
+                  <Flex className="settings-anonymization-actions" gap={{ default: 'gapSm' }}>
+                    <Button type="button" variant="primary" onClick={() => {
+                      updateFormField('anonymizeApplicationLogs', true)
+                      setIsAnonymizationConfirmationOpen(false)
+                    }}>
+                      {t('settings.anonymizationAgree')}
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => setIsAnonymizationConfirmationOpen(false)}>
+                      {t('common.cancel')}
+                    </Button>
+                  </Flex>
+                ) : null}
+              </Alert>
+            </div>
+          </FormGroup>
+        </GridItem>
         <GridItem>
           <FormGroup label={t('settings.language')} isRequired fieldId="settings-language">
             <FormSelect
@@ -852,13 +907,24 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
         <Divider />
         {renderDetailsGroup('settings-group-audit', 'settings.groupAudit', [
           { term: t('settings.createdAt'), value: renderCreatedAt(current.createdAt) },
+          { term: t('settings.anonymizeLogs'), value: t(current.anonymizeApplicationLogs ? 'settings.anonymizationOn' : 'settings.anonymizationOff') },
         ])}
+        <Alert isInline variant="warning" title={t('settings.anonymizeLogs')}>
+          {t(current.anonymizeApplicationLogs ? 'settings.anonymizationEnabledWarning' : 'settings.anonymizationDisabledWarning')}
+          {' '}{t('settings.anonymizationNextCollection')}
+        </Alert>
       </>
     )
   }
 
   return (
     <PageSection>
+      {saveSuccess ? <Alert isInline variant="success" title={t('settings.saved')} /> : null}
+      {settings && !isEditModalOpen && saveError ? (
+        <Alert isInline variant="danger" title={t('settings.couldNotSave')}>
+          {formatUiMessage(saveError, t)}
+        </Alert>
+      ) : null}
       {!settings ? (
         <Card aria-labelledby="settings-setup-title" className="settings-card">
           <CardHeader>{renderCardTitle('settings-setup-title')}</CardHeader>
@@ -875,7 +941,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
             <Form onSubmit={(event) => void handleCreateSubmit(event)}>
               {renderFormFields()}
               <div className="form-actions-right">
-                <Button type="submit" variant="primary" isLoading={isSaving} isDisabled={isSaving}>
+                <Button type="submit" variant="primary" isLoading={isSaving} isDisabled={isSaving || isAnonymizationConfirmationOpen}>
                   {t('settings.saveSettings')}
                 </Button>
               </div>
@@ -914,10 +980,14 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
         aria-labelledby="edit-settings-modal-title"
         isOpen={isEditModalOpen}
         onClose={() => {
-          if (!isSaving && !isRemovingLogo) setIsEditModalOpen(false)
+          if (!isSaving && !isRemovingLogo) {
+            setIsAnonymizationConfirmationOpen(false)
+            setIsEditModalOpen(false)
+          }
         }}
         onEscapePress={() => {
           if (isModelMenuOpen) setIsModelMenuOpen(false)
+          else if (isAnonymizationConfirmationOpen) setIsAnonymizationConfirmationOpen(false)
           else if (!isSaving && !isRemovingLogo) setIsEditModalOpen(false)
         }}
       >
@@ -938,11 +1008,14 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
             form="edit-settings-form"
             variant="primary"
             isLoading={isSaving}
-            isDisabled={isSaving || isRemovingLogo}
+            isDisabled={isSaving || isRemovingLogo || isAnonymizationConfirmationOpen}
           >
             {t('settings.saveChanges')}
           </Button>
-          <Button variant="secondary" onClick={() => setIsEditModalOpen(false)} isDisabled={isSaving || isRemovingLogo}>
+          <Button variant="secondary" onClick={() => {
+            setIsAnonymizationConfirmationOpen(false)
+            setIsEditModalOpen(false)
+          }} isDisabled={isSaving || isRemovingLogo}>
             {t('common.cancel')}
           </Button>
         </ModalFooter>
