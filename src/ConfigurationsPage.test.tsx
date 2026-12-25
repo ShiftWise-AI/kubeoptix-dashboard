@@ -75,4 +75,10 @@ describe('application log anonymization form', () => {
       if (locale !== 'pt-BR') expect(translate(locale, key)).not.toBe(translate('pt-BR', key))
     }
   })
+
+  it.each<LocaleCode>(['pt-BR', 'en-US', 'es-ES', 'it-IT'])('interpolates incomplete model count in %s', (locale) => {
+    const message = translate(locale, 'settings.modelDiscoveryIncomplete', { count: 3 })
+    expect(message).toContain('3')
+    expect(message).not.toContain('count')
+  })
 })

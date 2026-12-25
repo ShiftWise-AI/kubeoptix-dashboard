@@ -318,6 +318,7 @@ cluster's native OAuth flow and forwards only identity headers to the dashboard.
 The dashboard never receives or stores the user's password or token.
 Because the Route uses `edge` TLS termination, the proxy serves HTTP internally on
 port 4180 and keeps its HTTPS listener disabled.
+The proxy and Route allow up to three minutes for upstream responses, including model discovery.
 If the cluster version does not provide the default tag configured in the chart,
 set `oauthProxy.image` to an `origin-oauth-proxy` image compatible with the
 OpenShift version before deployment.

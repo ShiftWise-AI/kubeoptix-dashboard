@@ -216,7 +216,7 @@ const itIT: TranslationDictionary = {
   'settings.openAiValidationUnavailable': 'Il servizio di configurazione non offre la validazione dei modelli OpenAI. Aggiorna il servizio per abilitare la verifica.',
   'settings.modelDiscoveryFailed': 'Impossibile individuare i modelli. Verifica la credenziale e riprova.',
   'settings.modelDiscoveryEmpty': 'Nessun modello utilizzabile restituito. Verifica la credenziale e riprova.',
-  'settings.modelDiscoveryIncomplete': 'Impossibile confermare {count} modelli. Sono mostrati solo i modelli confermati. Riprova.',
+  'settings.modelDiscoveryIncomplete': 'Impossibile confermare {{count}} modelli. Sono mostrati solo i modelli confermati. Riprova.',
   'settings.validateConnection': 'Verifica connessione',
   'settings.validationTitle': 'Validazione della connessione',
   'settings.validationSuccess': 'Provider, credenziale e modello hanno superato la validazione.',

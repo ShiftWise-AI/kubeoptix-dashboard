@@ -216,7 +216,7 @@ const enUS: TranslationDictionary = {
   'settings.openAiValidationUnavailable': 'The configurations service does not provide OpenAI model validation. Update the service to enable testing.',
   'settings.modelDiscoveryFailed': 'Could not discover models. Check the credential and try again.',
   'settings.modelDiscoveryEmpty': 'No usable models were returned. Check the credential and try again.',
-  'settings.modelDiscoveryIncomplete': 'Could not confirm {count} model(s). Only confirmed models are shown. Try again.',
+  'settings.modelDiscoveryIncomplete': 'Could not confirm {{count}} model(s). Only confirmed models are shown. Try again.',
   'settings.validateConnection': 'Test connection',
   'settings.validationTitle': 'Connection validation',
   'settings.validationSuccess': 'The provider, credential, and model passed validation.',
