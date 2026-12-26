@@ -219,6 +219,7 @@ const itIT: TranslationDictionary = {
   'settings.modelDiscoveryIncomplete': 'Impossibile confermare {{count}} modelli. Sono mostrati solo i modelli confermati. Riprova.',
   'settings.validateConnection': 'Verifica connessione',
   'settings.validationTitle': 'Validazione della connessione',
+  'settings.validationLatency': 'Latenza: {{latency}} ms',
   'settings.validationSuccess': 'Provider, credenziale e modello hanno superato la validazione.',
   'settings.validationFailed': 'La validazione provider/modello non è riuscita.',
   'settings.validationInconclusive': 'Il modello non è stato confermato in questa verifica. Controlla la credenziale, la disponibilità e i limiti dell’account e riprova.',

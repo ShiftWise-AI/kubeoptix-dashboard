@@ -81,4 +81,10 @@ describe('application log anonymization form', () => {
     expect(message).toContain('3')
     expect(message).not.toContain('count')
   })
+
+  it.each<LocaleCode>(['pt-BR', 'en-US', 'es-ES', 'it-IT'])('localizes connection latency in %s', (locale) => {
+    const message = translate(locale, 'settings.validationLatency', { latency: '123' })
+    expect(message).toContain('123 ms')
+    expect(message).not.toContain('latency')
+  })
 })

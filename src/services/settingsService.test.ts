@@ -177,7 +177,7 @@ describe('changing the system language', () => {
       expect(getActiveAiProvider({ ...settings, llmProvider: 'openai' })).toBe('openai')
     })
 
-    it('supports string and object model responses and manual fallback remains separate', async () => {
+    it('supports string and object model responses', async () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
         models: [
           { id: 'gpt-4.1', name: 'GPT 4.1' },
@@ -268,6 +268,18 @@ describe('changing the system language', () => {
         headers: { 'X-LLM-Discovery-Inconclusive': 'invalid' },
       })))
       await expect(discoverLlmModels('gemini')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+    })
+
+    it.each([{ models: [null] }, { models: [' '] }, { models: [{}] }, { models: 'invalid' }])(
+      'rejects malformed discovery payloads (%j)', async (payload) => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)))
+        await expect(discoverLlmModels('openai')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
+      },
+    )
+
+    it('rejects malformed generic connection responses', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({})))
+      await expect(validateLlmConnection('cursor', 'model')).rejects.toMatchObject({ failureKind: 'invalidResponse' })
     })
 
     it('sends model IDs and the unsaved credential for OpenAI validation', async () => {

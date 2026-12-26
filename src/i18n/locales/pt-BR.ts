@@ -219,6 +219,7 @@ const ptBR: TranslationDictionary = {
   'settings.modelDiscoveryIncomplete': 'Não foi possível confirmar {{count}} modelo(s). Apenas modelos confirmados são exibidos. Tente novamente.',
   'settings.validateConnection': 'Testar conexão',
   'settings.validationTitle': 'Validação da conexão',
+  'settings.validationLatency': 'Latência: {{latency}} ms',
   'settings.validationSuccess': 'O provedor, a credencial e o modelo passaram na validação.',
   'settings.validationFailed': 'A validação do provedor/modelo falhou.',
   'settings.validationInconclusive': 'Não foi possível confirmar o modelo neste teste. Verifique a credencial, a disponibilidade e os limites da conta e tente novamente.',
