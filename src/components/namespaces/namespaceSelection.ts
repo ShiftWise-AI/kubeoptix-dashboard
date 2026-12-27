@@ -1,4 +1,7 @@
+import type { NamespaceCollectionState } from '../../services/harvesterService'
+
 export type SelectionState = 'none' | 'some' | 'all'
+export type NamespaceCollectionDisplayState = NamespaceCollectionState | 'notCollected'
 
 export function filterNamespaces(namespaces: readonly string[], filter: string): string[] {
   const filterText = filter.trim().toLowerCase()
@@ -31,4 +34,15 @@ export function getSelectionState(items: readonly string[], selected: readonly s
     return 'none'
   }
   return selectedCount === items.length ? 'all' : 'some'
+}
+
+export function getNamespaceCollectionDisplayState(
+  namespace: string,
+  collectedNamespaces: ReadonlySet<string> | null,
+  collectionStatuses: Readonly<Record<string, NamespaceCollectionState>> | null,
+): NamespaceCollectionDisplayState {
+  if (collectionStatuses !== null) {
+    return collectionStatuses[namespace] ?? 'unavailable'
+  }
+  return collectedNamespaces?.has(namespace) ? 'completed' : 'notCollected'
 }

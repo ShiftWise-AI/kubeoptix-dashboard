@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Prepared namespace collection status updates for a Harvester API that reports per-namespace progress; unavailable status is shown until that API is available.
 - Filtered specialized models from discovery results and clarified that connection tests may incur provider charges.
 - Redesigned the Reports screen to group reports with their appendices and assets, support individual ZIP downloads, separate metadata editing from report-content editing, and preserve report files when saving versions.
 - Enlarged the Machine Learning and LLM icons in the Analyzer analysis-method cards while preserving their proportions and responsive layout.

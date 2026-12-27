@@ -66,7 +66,17 @@ import {
 import { ApiRequestError, executeRequest } from './services/httpClient'
 import { runAnalysis, type AnalysisMode } from './services/analysisService'
 import { fetchAuthSession, logout, type AuthSession } from './services/authService'
-import { downloadAssessment, fetchCollectionStatus, getAssessmentDownloadErrorKey, getCollectionErrorKey, getCollectionFailureKey } from './services/harvesterService'
+import {
+  downloadAssessment,
+  fetchCollectionStatus,
+  getAssessmentDownloadErrorKey,
+  getCollectionErrorKey,
+  getCollectionFailureKey,
+  isAssessmentCollectionRunning,
+  mergeNamespaceCollectionStatuses,
+  settleNamespaceCollectionStatuses,
+  type NamespaceCollectionState,
+} from './services/harvesterService'
 import { isAssessmentFilesAccessDisabled } from './assessmentFilesState'
 import { formatUiMessage, hasMessageKey, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { useColorScheme } from './theme/colorScheme'
@@ -485,6 +495,7 @@ function App() {
   const [hasCollectionStarted, setHasCollectionStarted] = useState(false)
   const [hasCollectionSucceeded, setHasCollectionSucceeded] = useState(false)
   const [collectionProgress, setCollectionProgress] = useState(0)
+  const [collectionNamespaceStatuses, setCollectionNamespaceStatuses] = useState<Record<string, NamespaceCollectionState> | null>(null)
   const [collectionCompletionMessage, setCollectionCompletionMessage] = useState<TranslationKey | null>(null)
   const [collectionStatusError, setCollectionStatusError] = useState<UiMessage | null>(null)
   const [isAnalyzerStatusPolling, setIsAnalyzerStatusPolling] = useState(false)
@@ -536,6 +547,7 @@ function App() {
     setCollectionCompletionMessage(null)
     setHasCollectionStarted(false)
     setCollectionProgress(0)
+    setCollectionNamespaceStatuses(null)
   })
   useAutoDismissMessage(analyzerCompletionMessage, () => setAnalyzerCompletionMessage(null))
 
@@ -566,6 +578,7 @@ function App() {
         setHasCollectionSucceeded(false)
         setCollectionCompletionMessage(null)
         setCollectionProgress(0)
+        setCollectionNamespaceStatuses({})
         setIsCollectionInProgress(true)
         setIsCollectionStatusPolling(true)
       } else if (errorKey === 'harvester.downloadNotFound' || errorKey === 'harvester.downloadEmpty') {
@@ -821,7 +834,6 @@ function App() {
 
     let isActive = true
     let pollingTimeout: number | undefined
-    let consecutiveFailures = 0
 
     async function pollCollectionStatus() {
       try {
@@ -831,9 +843,26 @@ function App() {
           return
         }
 
-        consecutiveFailures = 0
         setCollectionProgress(status.progress)
         setCollectionStatusError(null)
+        setCollectionNamespaceStatuses((previous) => {
+          if (!status.namespaceStatuses) {
+            if (status.state === 'completed') {
+              return null
+            }
+            return Object.fromEntries(
+              Object.keys(previous ?? {}).map((namespace) => [namespace, 'unavailable' as const]),
+            )
+          }
+          const merged = mergeNamespaceCollectionStatuses(previous ?? {}, status.namespaceStatuses ?? [])
+          if (status.state === 'failed' || status.state === 'idle') {
+            return settleNamespaceCollectionStatuses(merged, 'failed')
+          }
+          if (status.state === 'completed') {
+            return settleNamespaceCollectionStatuses(merged, 'completed')
+          }
+          return merged
+        })
 
         if (status.state === 'failed' || status.state === 'idle') {
           setIsCollectionStatusPolling(false)
@@ -865,14 +894,6 @@ function App() {
           return
         }
 
-        consecutiveFailures += 1
-        if (consecutiveFailures >= 3) {
-          setIsCollectionStatusPolling(false)
-          setIsCollectionInProgress(false)
-          setHasCollectionStarted(false)
-          setCollectResponse({ pending: false, statusCode: null, payload: null, error: { key: 'harvester.couldNotRetrieveStatus' } })
-          return
-        }
         setCollectionStatusError({ key: 'harvester.couldNotRetrieveStatus' })
       }
 
@@ -915,9 +936,17 @@ function App() {
           setAssessmentTreeError(null)
         }
       } catch (error) {
-        console.error('Error loading assessment tree:', error)
-
         if (isActive) {
+          if (isAssessmentCollectionRunning(error)) {
+            setAssessmentTreeError(null)
+            setHasCollectionStarted(true)
+            setHasCollectionSucceeded(false)
+            setCollectionNamespaceStatuses({})
+            setIsCollectionInProgress(true)
+            setIsCollectionStatusPolling(true)
+            return
+          }
+          console.error('Error loading assessment tree:', error)
           setAssessmentTree([])
           setAssessmentTreeError(
             error instanceof ApiRequestError && error.statusCode === 404
@@ -1075,6 +1104,9 @@ function App() {
     const requestBody = { namespaces: selectedNamespacesText }
 
     setCollectionProgress(0)
+    setCollectionNamespaceStatuses(Object.fromEntries(
+      selectedNamespaces.map((namespace) => [namespace, 'pending' as const]),
+    ))
     setCollectionStatusError(null)
     setCollectionCompletionMessage(null)
     setIsCollectionStatusPolling(false)
@@ -1098,6 +1130,7 @@ function App() {
       setIsCollectionStatusPolling(true)
     } catch (error) {
       if (error instanceof ApiRequestError && error.statusCode === 409) {
+        setCollectionNamespaceStatuses({})
         setCollectResponse({
           pending: true,
           statusCode: error.statusCode,
@@ -1111,6 +1144,7 @@ function App() {
       setIsCollectionStatusPolling(false)
       setIsCollectionInProgress(false)
       setHasCollectionStarted(false)
+      setCollectionNamespaceStatuses(null)
       setCollectResponse({
         pending: false,
         statusCode: null,
@@ -1138,6 +1172,7 @@ function App() {
       })
       setAssessmentTree([])
       setAssessmentDownloadError(null)
+      setCollectionNamespaceStatuses(null)
       void loadAnalyzerNamespaces()
     } catch (error) {
       setCleanupAssessmentResponse({
@@ -1421,6 +1456,7 @@ function App() {
                     isDisabled={isCollectionInProgress}
                     error={formatUiMessage(loadNamespacesError, t)}
                     collectedNamespaces={collectedNamespaces}
+                    collectionStatuses={collectionNamespaceStatuses}
                   />
                   {availableNamespaces.length > 0 && !isLoadingNamespaces && !isCollectionInProgress && selectedNamespaces.length === 0 ? (
                     <Alert isInline variant="info" title={t('harvester.noActiveCollection')}>

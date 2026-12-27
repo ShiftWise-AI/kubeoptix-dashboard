@@ -87,6 +87,7 @@ const esES: TranslationDictionary = {
   'harvester.couldNotLoadAssessmentFiles': 'No se pudieron cargar los archivos del assessment.',
   'harvester.collectionAlreadyRunning': 'Ya hay una recopilación en curso. Siguiendo el progreso actual.',
   'harvester.invalidProgress': 'La API de estado de la recopilación devolvió un porcentaje inválido.',
+  'harvester.invalidStatus': 'La API de estado devolvió un estado de namespace no válido.',
   'harvester.invalidFileTree': 'La API de assessment devolvió un árbol de archivos inválido.',
   'harvester.invalidFileTreeNode': 'La API de assessment devolvió un nodo de árbol inválido.',
   'harvester.subtitle': 'Seleccione los namespaces de OpenShift de destino y recopile los manifiestos del clúster para el análisis de optimización.',
@@ -114,6 +115,10 @@ const esES: TranslationDictionary = {
   'namespaces.noResultsBody': 'Ningún namespace coincide con "{{filter}}". Ajuste o borre el filtro.',
   'namespaces.collected': 'Recopilado',
   'namespaces.notCollected': 'No recopilado',
+  'namespaces.collecting': 'Recopilando',
+  'namespaces.pending': 'Pendiente',
+  'namespaces.failed': 'Recopilación fallida',
+  'namespaces.unavailable': 'Estado no disponible',
 
   'analyzer.title': 'KubeOptix Analyzer',
   'analyzer.runAnalyzer': 'Ejecutar analyzer',
