@@ -2,7 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getApiPath } from '../config/api'
 import { translate } from '../i18n/translate'
 import { ApiRequestError } from './httpClient'
-import { downloadAssessment, fetchCollectionStatus, getAssessmentDownloadErrorKey, getCollectionErrorKey, getCollectionFailureKey } from './harvesterService'
+import {
+  downloadAssessment,
+  fetchCollectionStatus,
+  getAssessmentDownloadErrorKey,
+  getCollectionErrorKey,
+  getCollectionFailureKey,
+  isAssessmentCollectionRunning,
+  mergeNamespaceCollectionStatuses,
+  settleNamespaceCollectionStatuses,
+} from './harvesterService'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -30,6 +39,72 @@ describe('collection status contract', () => {
     await expect(fetchCollectionStatus()).rejects.toMatchObject({ key: 'harvester.invalidProgress' })
   })
 
+  it('normalizes per-namespace status from each polling response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      state: 'running',
+      progress: 50,
+      error: null,
+      namespace_statuses: [
+        { namespace: 'apps-a', status: 'completed' },
+        { namespace: 'apps-b', status: 'collecting' },
+        { namespace: 'apps-c', status: 'unavailable' },
+      ],
+    })))
+
+    await expect(fetchCollectionStatus()).resolves.toEqual({
+      state: 'running',
+      progress: 50,
+      error: null,
+      namespaceStatuses: [
+        { namespace: 'apps-a', state: 'completed' },
+        { namespace: 'apps-b', state: 'running' },
+        { namespace: 'apps-c', state: 'unavailable' },
+      ],
+    })
+  })
+
+  it('merges incremental namespace updates without losing terminal failures', () => {
+    const pending = { 'apps-a': 'pending' as const, 'apps-b': 'pending' as const }
+    const incremental = mergeNamespaceCollectionStatuses(pending, [
+      { namespace: 'apps-a', state: 'running' },
+      { namespace: 'apps-b', state: 'completed' },
+    ])
+    const final = mergeNamespaceCollectionStatuses(incremental, [
+      { namespace: 'apps-a', state: 'failed' },
+      { namespace: 'apps-b', state: 'pending' },
+    ])
+
+    expect(final).toEqual({ 'apps-a': 'failed', 'apps-b': 'completed' })
+  })
+
+  it('does not present unfinished or previous data as successful when collection fails', () => {
+    expect(settleNamespaceCollectionStatuses({
+      'apps-a': 'completed',
+      'apps-b': 'running',
+      'apps-c': 'pending',
+    }, 'failed')).toEqual({
+      'apps-a': 'failed',
+      'apps-b': 'failed',
+      'apps-c': 'failed',
+    })
+  })
+
+  it('marks unfinished namespaces successful only after global completion', () => {
+    expect(settleNamespaceCollectionStatuses({
+      'apps-a': 'completed',
+      'apps-b': 'running',
+      'apps-c': 'pending',
+      'apps-d': 'failed',
+      'apps-e': 'unavailable',
+    }, 'completed')).toEqual({
+      'apps-a': 'completed',
+      'apps-b': 'completed',
+      'apps-c': 'completed',
+      'apps-d': 'failed',
+      'apps-e': 'unavailable',
+    })
+  })
+
   it.each(['SETTINGS_UNAVAILABLE', 'SETTINGS_INVALID'])('maps %s without exposing server content', (code) => {
     const error = new ApiRequestError('secret', 503, { detail: { code, message: 'secret' } })
     expect(getCollectionErrorKey(error)).toBe('harvester.settingsUnavailable')
@@ -38,6 +113,18 @@ describe('collection status contract', () => {
   it('maps asynchronous anonymization failure without exposing server content', () => {
     expect(getCollectionFailureKey('ANONYMIZATION_FAILED')).toBe('harvester.anonymizationFailed')
     expect(getCollectionFailureKey('OTHER')).toBe('harvester.collectionFailed')
+  })
+
+  it('recognizes only an active collection conflict', () => {
+    expect(isAssessmentCollectionRunning(new ApiRequestError('', 409, {
+      detail: { code: 'ASSESSMENT_COLLECTION_RUNNING' },
+    }))).toBe(true)
+    expect(isAssessmentCollectionRunning(new ApiRequestError('', 409, {
+      detail: { code: 'OTHER' },
+    }))).toBe(false)
+    expect(isAssessmentCollectionRunning(new ApiRequestError('', 500, {
+      detail: { code: 'ASSESSMENT_COLLECTION_RUNNING' },
+    }))).toBe(false)
   })
 })
 

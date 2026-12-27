@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { addToSelection, filterNamespaces, getSelectionState, removeFromSelection } from './namespaceSelection'
+import {
+  addToSelection,
+  filterNamespaces,
+  getNamespaceCollectionDisplayState,
+  getSelectionState,
+  removeFromSelection,
+} from './namespaceSelection'
 
 const namespaces = ['generic-applications', 'shiftwise-ai', 'ag-bkg-bil-prd']
 
@@ -35,5 +41,27 @@ describe('getSelectionState', () => {
 
   it('treats an empty visible list as none', () => {
     expect(getSelectionState([], namespaces)).toBe('none')
+  })
+})
+
+describe('getNamespaceCollectionDisplayState', () => {
+  it('uses current-run status instead of data collected previously', () => {
+    const historical = new Set(['shiftwise-ai'])
+
+    expect(getNamespaceCollectionDisplayState('shiftwise-ai', historical, {
+      'shiftwise-ai': 'pending',
+    })).toBe('pending')
+    expect(getNamespaceCollectionDisplayState('shiftwise-ai', historical, {
+      'shiftwise-ai': 'failed',
+    })).toBe('failed')
+    expect(getNamespaceCollectionDisplayState('generic-applications', historical, {}))
+      .toBe('unavailable')
+  })
+
+  it('falls back to historical status only when there is no active run state', () => {
+    expect(getNamespaceCollectionDisplayState('shiftwise-ai', new Set(['shiftwise-ai']), null))
+      .toBe('completed')
+    expect(getNamespaceCollectionDisplayState('shiftwise-ai', new Set(), null))
+      .toBe('notCollected')
   })
 })

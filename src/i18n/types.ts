@@ -94,6 +94,7 @@ export type TranslationDictionary = {
   'harvester.couldNotLoadAssessmentFiles': string
   'harvester.collectionAlreadyRunning': string
   'harvester.invalidProgress': string
+  'harvester.invalidStatus': string
   'harvester.invalidFileTree': string
   'harvester.invalidFileTreeNode': string
   'harvester.subtitle': string
@@ -121,6 +122,10 @@ export type TranslationDictionary = {
   'namespaces.noResultsBody': string
   'namespaces.collected': string
   'namespaces.notCollected': string
+  'namespaces.collecting': string
+  'namespaces.pending': string
+  'namespaces.failed': string
+  'namespaces.unavailable': string
 
   // Analyzer
   'analyzer.title': string

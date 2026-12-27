@@ -87,6 +87,7 @@ const enUS: TranslationDictionary = {
   'harvester.couldNotLoadAssessmentFiles': 'Could not load assessment files.',
   'harvester.collectionAlreadyRunning': 'A collection is already running. Tracking its current progress.',
   'harvester.invalidProgress': 'The collection status API returned an invalid percentage.',
+  'harvester.invalidStatus': 'The status API returned an invalid namespace state.',
   'harvester.invalidFileTree': 'The assessment API returned an invalid file tree.',
   'harvester.invalidFileTreeNode': 'The assessment API returned an invalid file tree node.',
   'harvester.subtitle': 'Select target OpenShift namespaces and collect cluster manifests for optimization analysis.',
@@ -114,6 +115,10 @@ const enUS: TranslationDictionary = {
   'namespaces.noResultsBody': 'No namespaces match "{{filter}}". Adjust or clear the filter.',
   'namespaces.collected': 'Collected',
   'namespaces.notCollected': 'Not collected',
+  'namespaces.collecting': 'Collecting',
+  'namespaces.pending': 'Pending',
+  'namespaces.failed': 'Collection failed',
+  'namespaces.unavailable': 'Status unavailable',
 
   'analyzer.title': 'KubeOptix Analyzer',
   'analyzer.runAnalyzer': 'Run analyzer',
