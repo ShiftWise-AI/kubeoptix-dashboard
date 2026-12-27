@@ -6,11 +6,18 @@ import ConfigurationsPage from './ConfigurationsPage'
 import { I18nProvider } from './i18n/I18nProvider'
 import { discoverLlmModels, validateLlmConnection, type LlmDiscoveryResult } from './services/settingsService'
 
-vi.mock('./services/settingsService', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./services/settingsService')>(),
-  discoverLlmModels: vi.fn(),
-  validateLlmConnection: vi.fn(),
-}))
+vi.mock('./services/settingsService', async (importOriginal) => {
+  const original = await importOriginal()
+  if (typeof original !== 'object' || original === null) {
+    throw new TypeError('Invalid settings service module.')
+  }
+
+  return {
+    ...original,
+    discoverLlmModels: vi.fn(),
+    validateLlmConnection: vi.fn(),
+  }
+})
 
 vi.mock('@patternfly/react-core', async () => {
   const React = await import('react')
