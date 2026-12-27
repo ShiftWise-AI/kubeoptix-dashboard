@@ -228,6 +228,7 @@ export type TranslationDictionary = {
   'settings.modelDiscoveryIncomplete': string
   'settings.validateConnection': string
   'settings.validationTitle': string
+  'settings.validationLatency': string
   'settings.validationSuccess': string
   'settings.validationFailed': string
   'settings.validationInconclusive': string

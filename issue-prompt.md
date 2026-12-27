@@ -19,3 +19,4 @@ Responda **estritamente** com:
 1. Arquivos alterados (1 linha por caminho).
 2. Comando(s) de validação executados + `PASS`/`FAIL`.
 3. Bloqueios ou erros (somente se existirem).
+4. Resumo das alterações para o commit.

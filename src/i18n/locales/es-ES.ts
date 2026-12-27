@@ -219,6 +219,7 @@ const esES: TranslationDictionary = {
   'settings.modelDiscoveryIncomplete': 'No se pudieron confirmar {{count}} modelo(s). Solo se muestran los modelos confirmados. Inténtelo de nuevo.',
   'settings.validateConnection': 'Probar conexión',
   'settings.validationTitle': 'Validación de conexión',
+  'settings.validationLatency': 'Latencia: {{latency}} ms',
   'settings.validationSuccess': 'El proveedor, la credencial y el modelo superaron la validación.',
   'settings.validationFailed': 'Falló la validación del proveedor/modelo.',
   'settings.validationInconclusive': 'No se pudo confirmar el modelo en esta prueba. Compruebe la credencial, la disponibilidad y los límites de la cuenta e inténtelo de nuevo.',

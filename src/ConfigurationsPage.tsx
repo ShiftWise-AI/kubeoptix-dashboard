@@ -162,6 +162,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
   const [isValidatingConnection, setIsValidatingConnection] = useState(false)
   const [validationMessage, setValidationMessage] = useState<UiMessage | null>(null)
   const [isValidationSuccess, setIsValidationSuccess] = useState(false)
+  const [validationLatency, setValidationLatency] = useState<number | null>(null)
   const validationRequestRef = useRef(0)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [storedLogoUrl, setStoredLogoUrl] = useState<string | null>(null)
@@ -182,8 +183,11 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
     validationRequestRef.current += 1
     setValidationMessage(null)
     setIsValidationSuccess(false)
+    setValidationLatency(null)
     setIsValidatingConnection(false)
-  }, [formState.llmProvider, formState.llmModel, formState.llmApiKey, llmCredentialAction, isEditModalOpen])
+  }, [formState.llmProvider, formState.llmModel, formState.llmApiKey, llmCredentialAction, isEditModalOpen, settings])
+
+  useEffect(() => () => { validationRequestRef.current += 1 }, [])
 
   useEffect(() => {
     let active = true
@@ -355,8 +359,10 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
       return
     }
     const requestId = ++validationRequestRef.current
+    const startedAt = performance.now()
     setIsValidatingConnection(true)
     setValidationMessage(null)
+    setValidationLatency(null)
 
     try {
       const result = await validateLlmConnection(
@@ -365,12 +371,14 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
         llmCredentialAction === 'replace' ? formState.llmApiKey : undefined,
       )
       if (requestId !== validationRequestRef.current) return
+      setValidationLatency(performance.now() - startedAt)
       setValidationMessage(result.valid
         ? { key: 'settings.validationSuccess' }
         : { key: result.inconclusive ? 'settings.validationInconclusive' : 'settings.validationFailed' })
       setIsValidationSuccess(result.valid)
     } catch (error) {
       if (requestId !== validationRequestRef.current) return
+      setValidationLatency(performance.now() - startedAt)
       setValidationMessage(classifyValidationError(error))
       setIsValidationSuccess(false)
     } finally {
@@ -728,7 +736,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
                   type="button"
                   isFullWidth
                   isExpanded={isModelMenuOpen}
-                  isDisabled={isDiscoveringModels || (discoveredModels.length === 0 && (formState.llmProvider === 'openai' || !formState.llmModel))}
+                  isDisabled={isDiscoveringModels || discoveredModels.length === 0}
                   isPlaceholder={!formState.llmModel}
                   aria-busy={isDiscoveringModels}
                   onClick={() => setIsModelMenuOpen((isOpen) => !isOpen)}
@@ -738,9 +746,6 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
               )}
             >
               <SelectList aria-label={t('settings.llmModel')}>
-                {formState.llmModel && !selectedModel && formState.llmProvider !== 'openai' ? (
-                  <SelectOption value={formState.llmModel}>{formState.llmModel}</SelectOption>
-                ) : null}
                 {discoveredModels.map((model) => (
                   <SelectOption key={model.id} value={model.id}>
                     {model.name && model.name !== model.id ? `${model.name} (${model.id})` : model.id}
@@ -763,16 +768,18 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
                 {formState.llmProvider === 'xai' ? (
                   <HelperTextItem>{t('settings.xaiValidationNotice')}</HelperTextItem>
                 ) : null}
-                {formState.llmProvider === 'openai' && discoveredModels.length > 0 && formState.llmModel && !selectedModel ? (
+                {discoveredModels.length > 0 && formState.llmModel && !selectedModel ? (
                   <HelperTextItem variant="warning">{t('settings.openAiSavedModelUnverified')}</HelperTextItem>
                 ) : null}
               </HelperText>
             </FormHelperText>
-            {isDiscoveringModels ? (
-              <FormHelperText><HelperText><HelperTextItem>{t('settings.modelDiscoveryLoading')}</HelperTextItem></HelperText></FormHelperText>
-            ) : !hasStoredCredential && !formState.llmApiKey?.trim() ? (
-              <FormHelperText><HelperText><HelperTextItem>{t('settings.credentialRequiredPlaceholder')}</HelperTextItem></HelperText></FormHelperText>
-            ) : null}
+            <div role="status">
+              {isDiscoveringModels ? (
+                <FormHelperText><HelperText><HelperTextItem>{t('settings.modelDiscoveryLoading')}</HelperTextItem></HelperText></FormHelperText>
+              ) : !hasStoredCredential && !formState.llmApiKey?.trim() ? (
+                <FormHelperText><HelperText><HelperTextItem>{t('settings.credentialRequiredPlaceholder')}</HelperTextItem></HelperText></FormHelperText>
+              ) : null}
+            </div>
             <Flex gap={{ default: 'gapSm' }}>
               <FlexItem>
                 <Button
@@ -780,7 +787,7 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
                   variant="secondary"
                   onClick={() => void handleValidateConnection()}
                   isLoading={isValidatingConnection}
-                  isDisabled={!formState.llmProvider || !formState.llmModel || isDiscoveringModels || isValidatingConnection}
+                  isDisabled={!formState.llmProvider || !selectedModel || isDiscoveringModels || isValidatingConnection || llmCredentialAction === 'clear'}
                 >
                   {t('settings.validateConnection')}
                 </Button>
@@ -794,15 +801,20 @@ function ConfigurationsPage({ settings, isSaving, isSavingLanguage, onSavingChan
                 </Button>
               </Alert>
             ) : null}
-            {validationMessage ? (
-              <Alert
-                isInline
-                variant={isValidationSuccess ? 'success' : 'danger'}
-                title={t('settings.validationTitle')}
-              >
-                {formatUiMessage(validationMessage, t)}
-              </Alert>
-            ) : null}
+            <div aria-live="polite">
+              {validationMessage ? (
+                <Alert
+                  isInline
+                  variant={isValidationSuccess ? 'success' : 'danger'}
+                  title={t('settings.validationTitle')}
+                >
+                  {formatUiMessage(validationMessage, t)}
+                  {validationLatency !== null ? (
+                    <p>{t('settings.validationLatency', { latency: new Intl.NumberFormat(language, { maximumFractionDigits: 0 }).format(validationLatency) })}</p>
+                  ) : null}
+                </Alert>
+              ) : null}
+            </div>
           </FormGroup>
         </GridItem>
         <GridItem md={12}>{renderLogoField()}</GridItem>

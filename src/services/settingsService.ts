@@ -227,8 +227,15 @@ export async function discoverLlmModels(
       ? (payload as { models: unknown }).models
       : null
   if (!Array.isArray(raw)) throw new ApiRequestError('Invalid model discovery response.', statusCode, payload, 'invalidResponse')
+  if (!raw.every((item: unknown) => {
+    if (typeof item === 'string') return item.trim().length > 0
+    if (typeof item !== 'object' || item === null) return false
+    const model = item as Record<string, unknown>
+    return (typeof model.id === 'string' && model.id.trim().length > 0)
+      || (typeof model.name === 'string' && model.name.trim().length > 0)
+  })) throw new ApiRequestError('Invalid model discovery response.', statusCode, payload, 'invalidResponse')
   const count = headers.get('X-LLM-Discovery-Inconclusive')
-  if (count !== null && !/^(0|[1-9]\d*)$/.test(count)) {
+  if (count !== null && (!/^(0|[1-9]\d*)$/.test(count) || !Number.isSafeInteger(Number(count)))) {
     throw new ApiRequestError('Invalid model discovery response.', statusCode, payload, 'invalidResponse')
   }
 
@@ -236,7 +243,7 @@ export async function discoverLlmModels(
     if (typeof item === 'string') return [{ id: item }]
     if (typeof item !== 'object' || item === null) return []
     const model = item as Record<string, unknown>
-    const id = typeof model.id === 'string'
+    const id = typeof model.id === 'string' && model.id.trim()
       ? model.id
       : typeof model.name === 'string'
         ? model.name
@@ -299,15 +306,18 @@ export async function validateLlmConnection(
     body.credential = credential
   }
 
-  const { payload } = await executeRequest(
+  const { payload, statusCode } = await executeRequest(
     'POST',
     SYSTEM_SETTINGS_LLM_VALIDATE_PATH,
     body,
   )
   if (typeof payload !== 'object' || payload === null) {
-    return { valid: false }
+    throw new ApiRequestError('The API returned an invalid validation response.', statusCode, payload, 'invalidResponse')
   }
   const result = payload as Record<string, unknown>
+  if (typeof result.valid !== 'boolean' || (result.message !== undefined && typeof result.message !== 'string')) {
+    throw new ApiRequestError('The API returned an invalid validation response.', statusCode, payload, 'invalidResponse')
+  }
   return {
     valid: result.valid === true,
     message: typeof result.message === 'string' ? result.message : undefined,

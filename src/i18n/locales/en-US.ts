@@ -219,6 +219,7 @@ const enUS: TranslationDictionary = {
   'settings.modelDiscoveryIncomplete': 'Could not confirm {{count}} model(s). Only confirmed models are shown. Try again.',
   'settings.validateConnection': 'Test connection',
   'settings.validationTitle': 'Connection validation',
+  'settings.validationLatency': 'Latency: {{latency}} ms',
   'settings.validationSuccess': 'The provider, credential, and model passed validation.',
   'settings.validationFailed': 'The provider/model validation failed.',
   'settings.validationInconclusive': 'The model could not be confirmed in this test. Check the credential, availability, and account limits, then try again.',
