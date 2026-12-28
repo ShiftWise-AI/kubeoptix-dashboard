@@ -62,6 +62,7 @@ import {
   fetchDocumentVersions,
   fetchExistingDocument,
   fetchReportPdf,
+  fetchStoredReportPdf,
   fetchVersionManifest,
   fetchVersionArchive,
   publishDocumentVersion,
@@ -569,10 +570,7 @@ function DocumentDependenciesPage({
     setIsExportingPdf(true)
     setPdfExportError(null)
     try {
-      const pdfBlob = await fetchReportPdf(
-        savedDocumentForExport.documentId,
-        savedDocumentForExport.versionId,
-      )
+      const pdfBlob = await fetchStoredReportPdf(savedDocumentForExport.fileName)
       const downloadUrl = URL.createObjectURL(pdfBlob)
       const downloadLink = document.createElement('a')
       downloadLink.href = downloadUrl

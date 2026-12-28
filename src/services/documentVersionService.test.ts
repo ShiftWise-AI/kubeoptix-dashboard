@@ -3,6 +3,7 @@ import { SETTINGS_DOCUMENTS_PATH } from '../config/api'
 import {
   fetchVersionArchive,
   fetchReportPdf,
+  fetchStoredReportPdf,
   publishDocumentVersion,
   restoreDocumentVersion,
   saveDocumentDraft,
@@ -151,6 +152,20 @@ describe('document version client', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       `${SETTINGS_DOCUMENTS_PATH}/document-1/versions/version-1/pdf`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('exports the stored report through the reporter service', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(new Blob(['pdf'])))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      fetchStoredReportPdf('ml-applications-lab-2.md'),
+    ).resolves.toBeInstanceOf(Blob)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/reporter/report/ml-applications-lab-2.md/pdf',
       expect.objectContaining({ method: 'GET' }),
     )
   })

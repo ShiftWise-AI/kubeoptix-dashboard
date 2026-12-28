@@ -826,6 +826,17 @@ export async function fetchReportPdf(
   return response.blob()
 }
 
+export async function fetchStoredReportPdf(fileName: string): Promise<Blob> {
+  const response = await fetch(
+    `${REPORTER_API_PATH}/report/${encodeURIComponent(fileName)}/pdf`,
+    { method: 'GET', headers: { Accept: 'application/pdf' } },
+  )
+  if (!response.ok) {
+    await throwOnResponseError(response)
+  }
+  return response.blob()
+}
+
 export function isLegacyDocumentName(documentName: string): boolean {
   return documentName.includes(COMBO_DELIMITER)
 }
