@@ -605,6 +605,36 @@ body {
   border-radius: var(--pf-t--global--border--radius--small);
 }
 
+.report-version-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pf-t--global--spacer--sm);
+  min-width: 0;
+}
+
+.report-version-history .pf-v6-c-data-list__item-content {
+  min-width: 0;
+}
+
+.report-version-history .pf-v6-c-data-list__cell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-version-diff {
+  max-height: 18rem;
+  margin: 0 0 var(--pf-t--global--spacer--md);
+  padding: var(--pf-t--global--spacer--sm);
+  overflow: auto;
+  border: 1px solid var(--pf-t--global--border--color--default);
+  border-radius: var(--pf-t--global--border--radius--small);
+  background: var(--pf-t--global--background--color--secondary--default);
+  color: var(--pf-t--global--text--color--regular);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .report-save-status {
   min-width: 5.5rem;
   color: var(--pf-t--global--text--color--subtle);

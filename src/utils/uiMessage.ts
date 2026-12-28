@@ -11,6 +11,16 @@ export type UiMessage =
 
 type Translate = (key: TranslationKey, params?: TranslationParams) => string
 
+const API_ERROR_KEYS: Record<string, TranslationKey> = {
+  INVALID_MANIFEST: 'reports.invalidManifest',
+  VERSION_CONFLICT: 'reports.versionConflict',
+  IDEMPOTENCY_CONFLICT: 'reports.idempotencyConflict',
+  DRAFT_CHANGED: 'reports.draftChanged',
+  CHECKSUM_MISMATCH: 'reports.checksumMismatch',
+  INCOMPLETE_VERSION: 'reports.incompleteVersionError',
+  CONTENT_STORE_UNAVAILABLE: 'reports.contentStoreUnavailable',
+}
+
 /** Client-side validation error identified by a translation key. */
 export class LocalizedError extends Error {
   readonly key: TranslationKey
@@ -30,6 +40,17 @@ export function toUiMessage(error: unknown, fallbackKey: TranslationKey): UiMess
   }
 
   if (error instanceof ApiRequestError) {
+    if (typeof error.payload === 'object' && error.payload !== null) {
+      const payload = error.payload as Record<string, unknown>
+      const code = typeof payload.code === 'string'
+        ? payload.code
+        : typeof payload.errorCode === 'string'
+          ? payload.errorCode
+          : null
+      if (code && API_ERROR_KEYS[code]) {
+        return { key: API_ERROR_KEYS[code] }
+      }
+    }
     switch (error.failureKind) {
       case 'timeout': return { key: 'common.requestTimedOut' }
       case 'network': return { key: 'common.apiUnreachable' }

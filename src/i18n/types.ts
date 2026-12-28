@@ -285,7 +285,6 @@ export type TranslationDictionary = {
   'reports.couldNotRemoveCustomer': string
   'reports.completeFields': string
   'reports.switchReportWarning': string
-  'reports.versionSaved': string
   'reports.couldNotSaveVersion': string
   'reports.couldNotExportPdf': string
   'reports.couldNotDelete': string
@@ -339,7 +338,6 @@ export type TranslationDictionary = {
   'reports.selectCustomers': string
   'reports.markdownContent': string
   'reports.versionHelp': string
-  'reports.saveDocument': string
   'reports.exportPdf': string
   'reports.couldNotExportTitle': string
   'reports.reportPreview': string
@@ -356,8 +354,61 @@ export type TranslationDictionary = {
   'reports.draft': string
   'reports.versioned': string
   'reports.deleteModalBefore': string
-  'reports.deleteModalAfterVersioned': string
   'reports.deleteModalAfterPlain': string
+  'reports.draftSaved': string
+  'reports.saveDraft': string
+  'reports.publishVersion': string
+  'reports.versionPublished': string
+  'reports.couldNotPublishVersion': string
+  'reports.discardDraft': string
+  'reports.draftDiscarded': string
+  'reports.couldNotDiscardDraft': string
+  'reports.pendingDraft': string
+  'reports.incompleteVersion': string
+  'reports.conflictingVersion': string
+  'reports.loadingVersions': string
+  'reports.versionHistory': string
+  'reports.noVersions': string
+  'reports.versionLabel': string
+  'reports.currentVersion': string
+  'reports.viewedVersion': string
+  'reports.restoredVersion': string
+  'reports.legacyVersionLimitations': string
+  'reports.legacyVersionProvenance': string
+  'reports.viewVersion': string
+  'reports.compareVersion': string
+  'reports.restoreVersion': string
+  'reports.downloadVersionZip': string
+  'reports.downloadVersionPdf': string
+  'reports.couldNotLoadVersions': string
+  'reports.couldNotLoadVersion': string
+  'reports.couldNotCompareVersions': string
+  'reports.couldNotExportVersion': string
+  'reports.couldNotRestoreVersion': string
+  'reports.versionRestored': string
+  'reports.versionError': string
+  'reports.versionPreviewTitle': string
+  'reports.versionManifest': string
+  'reports.manifestComponents': string
+  'reports.manifestChecksum': string
+  'reports.compareVersionsTitle': string
+  'reports.metadataChanges': string
+  'reports.componentChanges': string
+  'reports.confirmRestoreTitle': string
+  'reports.restoreWillCreateVersion': string
+  'reports.pendingDraftRestoreWarning': string
+  'reports.restoreCompleteSnapshot': string
+  'reports.confirmRestore': string
+  'reports.invalidManifest': string
+  'reports.versionConflict': string
+  'reports.idempotencyConflict': string
+  'reports.draftChanged': string
+  'reports.checksumMismatch': string
+  'reports.incompleteVersionError': string
+  'reports.contentStoreUnavailable': string
+  'reports.archiveReport': string
+  'reports.archiveModalAfterVersioned': string
+  'reports.confirmArchive': string
 }
 
 export type TranslationKey = keyof TranslationDictionary
