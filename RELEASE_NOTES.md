@@ -16,4 +16,5 @@
 
 ### Fixed
 
+- Fixed the historical snapshot preview showing no report content: the version archive is now requested with an accepted media type, the report is read from it, and API errors are no longer masked.
 - Standardized document version labels as 1.0, 2.0, and subsequent major versions across the reports interface, including legacy versions.

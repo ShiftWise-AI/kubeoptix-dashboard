@@ -382,6 +382,7 @@ export type TranslationDictionary = {
   'reports.downloadVersionPdf': string
   'reports.couldNotLoadVersions': string
   'reports.couldNotLoadVersion': string
+  'reports.versionContentUnavailable': string
   'reports.couldNotCompareVersions': string
   'reports.couldNotExportVersion': string
   'reports.couldNotRestoreVersion': string

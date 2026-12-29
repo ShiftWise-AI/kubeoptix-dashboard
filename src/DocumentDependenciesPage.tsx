@@ -65,8 +65,10 @@ import {
   fetchStoredReportPdf,
   fetchVersionManifest,
   fetchVersionArchive,
+  fetchVersionReportContent,
   formatDocumentVersion,
   publishDocumentVersion,
+  resolveVersionMarkdownContent,
   restoreDocumentVersion,
   saveDocumentDraft,
   type DocumentVersion,
@@ -625,12 +627,27 @@ function DocumentDependenciesPage({
     }
     setVersionError(null)
     try {
-      const [loaded, manifest] = await Promise.all([
+      const [loadedResult, manifestResult] = await Promise.allSettled([
         fetchDocumentVersion(activeDocumentId, version.id),
         fetchVersionManifest(activeDocumentId, version.id),
       ])
+      const loaded = loadedResult.status === 'fulfilled' ? loadedResult.value : version
+      const manifest = manifestResult.status === 'fulfilled' ? manifestResult.value : null
+      let historicalMarkdown = resolveVersionMarkdownContent(loaded, manifest)
+      const reportComponent = loaded.components.find((component) => component.kind === 'report')
+        ?? manifest?.components.find((component) => component.kind === 'report')
+      if (!historicalMarkdown) {
+        historicalMarkdown = await fetchVersionReportContent(
+          activeDocumentId,
+          version.id,
+          reportComponent,
+        )
+      }
+      if (!historicalMarkdown) {
+        throw new LocalizedError('reports.versionContentUnavailable')
+      }
       setViewedVersionId(loaded.id)
-      setViewedHistoricalVersion(loaded)
+      setViewedHistoricalVersion({ ...loaded, markdownContent: historicalMarkdown })
       setViewedManifest(manifest)
       setIsPreviewOpen(true)
     } catch (historyError) {

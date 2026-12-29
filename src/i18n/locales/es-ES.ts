@@ -372,6 +372,7 @@ const esES: TranslationDictionary = {
   'reports.downloadVersionPdf': 'Descargar la versión {{version}} como PDF',
   'reports.couldNotLoadVersions': 'No se pudo cargar el historial de versiones.',
   'reports.couldNotLoadVersion': 'No se pudo cargar esta versión.',
+  'reports.versionContentUnavailable': 'La instantánea seleccionada está disponible, pero no se pudo cargar el contenido del informe.',
   'reports.couldNotCompareVersions': 'No se pudieron comparar las versiones.',
   'reports.couldNotExportVersion': 'No se pudo exportar la versión seleccionada.',
   'reports.couldNotRestoreVersion': 'No se pudo restaurar la versión seleccionada.',

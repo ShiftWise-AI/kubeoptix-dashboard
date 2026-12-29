@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_DOCUMENTS_PATH } from '../config/api'
+import { strToU8, zipSync } from 'fflate'
 import {
   fetchDocumentVersions,
+  fetchDocumentVersion,
   fetchExistingDocument,
   fetchVersionArchive,
+  fetchVersionReportContent,
   fetchReportPdf,
   fetchStoredReportPdf,
   formatDocumentVersion,
   publishDocumentVersion,
   restoreDocumentVersion,
+  resolveVersionMarkdownContent,
   saveDocumentDraft,
 } from './documentVersionService'
 
@@ -83,6 +87,117 @@ describe('document version client', () => {
       { id: 'version-2', sequence: 2, label: '2.0' },
       { id: 'version-1', sequence: 1, label: '1.0' },
     ])
+  })
+
+  it('hydrates report content from a nested historical snapshot', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      ...versionPayload('version-1'),
+      snapshot: {
+        ...draftPayload(),
+        markdownContent: '# Snapshot 1',
+      },
+      components: undefined,
+    })))
+
+    await expect(fetchDocumentVersion('document-1', 'version-1')).resolves.toMatchObject({
+      id: 'version-1',
+      markdownContent: '# Snapshot 1',
+    })
+  })
+
+  it('resolves each preview from its version or manifest without mixing current content', () => {
+    const firstVersion = {
+      markdownContent: '# Version 1',
+      components: [],
+    }
+    const secondVersion = {
+      markdownContent: '',
+      components: [],
+    }
+    const secondManifest = {
+      components: [{
+        kind: 'report' as const,
+        logicalPath: 'assessment.md',
+        ordinal: 0,
+        content: '# Version 2',
+      }],
+    }
+
+    expect(resolveVersionMarkdownContent(firstVersion, null)).toBe('# Version 1')
+    expect(resolveVersionMarkdownContent(secondVersion, secondManifest)).toBe('# Version 2')
+    expect(resolveVersionMarkdownContent({ markdownContent: '', components: [] }, null)).toBeNull()
+  })
+
+  it('loads report content from the immutable version archive', async () => {
+    const archive = zipSync({
+      'assessment.md': strToU8('# Historical report'),
+      'manifest.json': strToU8('{}'),
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(
+      new Uint8Array(archive),
+      { headers: { 'Content-Type': 'application/zip' } },
+    )))
+
+    await expect(fetchVersionReportContent('document-1', 'version-1', {
+      logicalPath: 'assessment.md',
+    })).resolves.toBe('# Historical report')
+  })
+
+  it('rejects an archive without the manifest report component', async () => {
+    const archive = zipSync({ 'other.md': strToU8('# Other content') })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Uint8Array(archive))))
+
+    await expect(fetchVersionReportContent('document-1', 'version-1', {
+      logicalPath: 'assessment.md',
+    })).rejects.toMatchObject({ key: 'reports.versionContentUnavailable' })
+  })
+
+  it('finds report content in an archive when component metadata is unavailable', async () => {
+    const archive = zipSync({
+      'nested/report.md': strToU8('# Archived report'),
+      'manifest.json': strToU8('{}'),
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Uint8Array(archive))))
+
+    await expect(fetchVersionReportContent(
+      'document-1',
+      'version-1',
+    )).resolves.toBe('# Archived report')
+  })
+
+  it('normalizes the backend version contract with metadata-only components', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      id: 'version-1',
+      documentId: 'document-1',
+      sequence: 1,
+      versionLabel: '1.0',
+      metadata: {
+        title: 'Assessment',
+        description: 'Version 1',
+        projectManager: 'Manager',
+        costumer: 'Customer',
+        authorIds: ['author-1'],
+        costumersListIds: ['customer-1'],
+      },
+      completenessStatus: 'complete',
+      provenance: 'published',
+      components: [{
+        type: 'report',
+        path: 'reports/assessment.md',
+        ordinal: 0,
+        mediaType: 'text/markdown',
+        sizeBytes: 12,
+      }],
+    })))
+
+    await expect(fetchDocumentVersion('document-1', 'version-1')).resolves.toMatchObject({
+      markdownContent: '',
+      components: [{
+        kind: 'report',
+        logicalPath: 'reports/assessment.md',
+        mimeType: 'text/markdown',
+      }],
+    })
   })
 
   it('normalizes legacy version numbers to shared sequences', async () => {
@@ -194,8 +309,18 @@ describe('document version client', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       `${SETTINGS_DOCUMENTS_PATH}/document-1/versions/version-1/archive`,
-      expect.objectContaining({ method: 'GET' }),
+      expect.objectContaining({
+        method: 'GET',
+        headers: { Accept: 'application/octet-stream, application/zip' },
+      }),
     )
+  })
+
+  it('keeps the API error when the archive request is rejected', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 406 })))
+
+    await expect(fetchVersionReportContent('document-1', 'version-1'))
+      .rejects.toMatchObject({ name: 'ApiRequestError', statusCode: 406 })
   })
 
   it('exports a PDF by immutable document and version IDs', async () => {

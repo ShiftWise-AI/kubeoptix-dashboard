@@ -4,6 +4,7 @@ import {
   SETTINGS_DOCUMENTS_PATH,
   SETTINGS_VERSIONS_PATH,
 } from '../config/api'
+import { unzipSync } from 'fflate'
 import { LocalizedError } from '../utils/uiMessage'
 import { ApiRequestError, executeRequest } from './httpClient'
 
@@ -246,9 +247,19 @@ function normalizeComponents(payload: unknown): DocumentComponent[] {
       kind: rawKind as DocumentComponentKind,
       logicalPath,
       ordinal: asNumber(record.ordinal) || index,
-      content: asString(record.content) ?? asString(record.markdownContent) ?? undefined,
-      mimeType: asString(record.mimeType) ?? asString(record.contentType) ?? undefined,
-      size: typeof record.size === 'number' ? record.size : undefined,
+      content: asString(record.content)
+        ?? asString(record.markdownContent)
+        ?? asString(record.reportContent)
+        ?? undefined,
+      mimeType: asString(record.mimeType)
+        ?? asString(record.mediaType)
+        ?? asString(record.contentType)
+        ?? undefined,
+      size: typeof record.size === 'number'
+        ? record.size
+        : typeof record.sizeBytes === 'number'
+          ? record.sizeBytes
+          : undefined,
       checksum: asString(record.checksum) ?? asString(record.sha256) ?? undefined,
     }]
   })
@@ -309,7 +320,9 @@ function normalizeDraft(payload: unknown, etag: string | null): DocumentDraft | 
 
 function normalizeVersion(payload: unknown, documentId: string): DocumentVersion | null {
   const record = asRecord(payload)
-  const metadata = normalizeMetadata(record?.snapshot ?? record)
+  const snapshot = asRecord(record?.snapshot)
+  const content = asRecord(record?.content)
+  const metadata = normalizeMetadata(snapshot ?? content ?? record)
   if (!record || !metadata) {
     return null
   }
@@ -317,7 +330,11 @@ function normalizeVersion(payload: unknown, documentId: string): DocumentVersion
   if (!id) {
     return null
   }
-  const components = normalizeComponents(record.components ?? asRecord(record.snapshot)?.components)
+  const components = normalizeComponents(
+    record.components
+      ?? snapshot?.components
+      ?? content?.components,
+  )
   const backendLabel = asString(record.label) ?? asString(record.versionLabel)
   const sequence = resolveDocumentVersionNumber(
     record.sequence ?? record.versionNumber ?? record.number,
@@ -339,9 +356,30 @@ function normalizeVersion(payload: unknown, documentId: string): DocumentVersion
     etag: asString(record.etag),
     components,
     markdownContent: asString(record.markdownContent)
+      ?? asString(record.reportContent)
+      ?? (typeof record.content === 'string' ? record.content : null)
+      ?? asString(snapshot?.markdownContent)
+      ?? asString(snapshot?.reportContent)
+      ?? (typeof snapshot?.content === 'string' ? snapshot.content : null)
+      ?? asString(content?.markdownContent)
+      ?? asString(content?.reportContent)
       ?? components.find((component) => component.kind === 'report')?.content
       ?? '',
   }
+}
+
+export function resolveVersionMarkdownContent(
+  version: Pick<DocumentVersion, 'components' | 'markdownContent'>,
+  manifest: Pick<DocumentVersionManifest, 'components'> | null,
+): string | null {
+  const candidates = [
+    version.markdownContent,
+    version.components.find((component) => component.kind === 'report')?.content,
+    manifest?.components.find((component) => component.kind === 'report')?.content,
+  ]
+  return candidates.find((candidate): candidate is string => (
+    typeof candidate === 'string' && candidate.trim().length > 0
+  )) ?? null
 }
 
 function normalizeDocument(payload: unknown, etag: string | null = null): DocumentState | null {
@@ -800,12 +838,42 @@ async function throwOnResponseError(response: Response): Promise<never> {
 export async function fetchVersionArchive(documentId: string, versionId: string): Promise<Blob> {
   const response = await fetch(`${versionPath(documentId, versionId)}/archive`, {
     method: 'GET',
-    headers: { Accept: 'application/zip' },
+    // The backend produces application/octet-stream for this route; application/zip alone yields 406.
+    headers: { Accept: 'application/octet-stream, application/zip' },
   })
   if (!response.ok) {
     await throwOnResponseError(response)
   }
   return response.blob()
+}
+
+export async function fetchVersionReportContent(
+  documentId: string,
+  versionId: string,
+  component?: Pick<DocumentComponent, 'logicalPath'>,
+): Promise<string> {
+  try {
+    const archive = await fetchVersionArchive(documentId, versionId)
+    const entries = unzipSync(new Uint8Array(await archive.arrayBuffer()))
+    const preferredPath = component?.logicalPath.replace(/^\/+/, '')
+    const entryPath = preferredPath
+      ? entries[preferredPath] ? preferredPath : undefined
+      : Object.keys(entries).find((path) => {
+          const normalizedPath = path.replace(/^\/+/, '')
+          return normalizedPath !== 'manifest.json'
+            && /\.(?:md|markdown|txt)$/i.test(normalizedPath)
+        })
+    const content = entryPath ? entries[entryPath] : undefined
+    if (!content) {
+      throw new LocalizedError('reports.versionContentUnavailable')
+    }
+    return new TextDecoder('utf-8', { fatal: true }).decode(content)
+  } catch (archiveError) {
+    if (archiveError instanceof LocalizedError || archiveError instanceof ApiRequestError) {
+      throw archiveError
+    }
+    throw new LocalizedError('reports.versionContentUnavailable')
+  }
 }
 
 export async function fetchReportPdf(

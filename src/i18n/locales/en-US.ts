@@ -372,6 +372,7 @@ const enUS: TranslationDictionary = {
   'reports.downloadVersionPdf': 'Download version {{version}} as PDF',
   'reports.couldNotLoadVersions': 'Could not load the version history.',
   'reports.couldNotLoadVersion': 'Could not load this version.',
+  'reports.versionContentUnavailable': 'The selected snapshot is available, but its report content could not be loaded.',
   'reports.couldNotCompareVersions': 'Could not compare the versions.',
   'reports.couldNotExportVersion': 'Could not export the selected version.',
   'reports.couldNotRestoreVersion': 'Could not restore the selected version.',

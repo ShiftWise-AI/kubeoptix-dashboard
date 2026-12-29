@@ -372,6 +372,7 @@ const itIT: TranslationDictionary = {
   'reports.downloadVersionPdf': 'Scarica la versione {{version}} come PDF',
   'reports.couldNotLoadVersions': 'Impossibile caricare la cronologia delle versioni.',
   'reports.couldNotLoadVersion': 'Impossibile caricare questa versione.',
+  'reports.versionContentUnavailable': 'Lo snapshot selezionato è disponibile, ma non è stato possibile caricare il contenuto del report.',
   'reports.couldNotCompareVersions': 'Impossibile confrontare le versioni.',
   'reports.couldNotExportVersion': 'Impossibile esportare la versione selezionata.',
   'reports.couldNotRestoreVersion': 'Impossibile ripristinare la versione selezionata.',
