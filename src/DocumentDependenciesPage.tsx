@@ -65,7 +65,10 @@ import {
   fetchStoredReportPdf,
   fetchVersionManifest,
   fetchVersionArchive,
+  fetchVersionReportContent,
+  formatDocumentVersion,
   publishDocumentVersion,
+  resolveVersionMarkdownContent,
   restoreDocumentVersion,
   saveDocumentDraft,
   type DocumentVersion,
@@ -624,12 +627,27 @@ function DocumentDependenciesPage({
     }
     setVersionError(null)
     try {
-      const [loaded, manifest] = await Promise.all([
+      const [loadedResult, manifestResult] = await Promise.allSettled([
         fetchDocumentVersion(activeDocumentId, version.id),
         fetchVersionManifest(activeDocumentId, version.id),
       ])
+      const loaded = loadedResult.status === 'fulfilled' ? loadedResult.value : version
+      const manifest = manifestResult.status === 'fulfilled' ? manifestResult.value : null
+      let historicalMarkdown = resolveVersionMarkdownContent(loaded, manifest)
+      const reportComponent = loaded.components.find((component) => component.kind === 'report')
+        ?? manifest?.components.find((component) => component.kind === 'report')
+      if (!historicalMarkdown) {
+        historicalMarkdown = await fetchVersionReportContent(
+          activeDocumentId,
+          version.id,
+          reportComponent,
+        )
+      }
+      if (!historicalMarkdown) {
+        throw new LocalizedError('reports.versionContentUnavailable')
+      }
       setViewedVersionId(loaded.id)
-      setViewedHistoricalVersion(loaded)
+      setViewedHistoricalVersion({ ...loaded, markdownContent: historicalMarkdown })
       setViewedManifest(manifest)
       setIsPreviewOpen(true)
     } catch (historyError) {
@@ -953,7 +971,7 @@ function DocumentDependenciesPage({
             fileName: reportName,
             documentId: existingDocument.documentId,
             versionId: existingDocument.currentVersionId,
-            versionLabel: existingDocument.versionNumber.toFixed(1),
+            versionLabel: formatDocumentVersion(existingDocument.versionNumber),
           })
           setIsLoadingVersions(true)
           void fetchDocumentVersions(existingDocument.documentId)
@@ -1072,7 +1090,7 @@ function DocumentDependenciesPage({
       return (
         <Flex spaceItems={{ default: 'spaceItemsXs' }} flexWrap={{ default: 'wrap' }}>
           <Label isCompact color="green" icon={<CheckCircleIcon />}>
-            {t('reports.versioned', { version: status.versionNumber.toFixed(1) })}
+            {t('reports.versioned', { version: formatDocumentVersion(status.versionNumber) })}
           </Label>
           {status.hasDraft ? <Label isCompact color="yellow">{t('reports.pendingDraft')}</Label> : null}
           {status.completeness !== 'complete'
@@ -1518,7 +1536,7 @@ function DocumentDependenciesPage({
               <>
                 <Alert isInline variant="info" title={t('reports.versionHelp')}>
                   {selectedDocumentStatus?.isVersioned
-                    ? t('reports.documentExists', { version: selectedDocumentStatus.versionNumber.toFixed(1) })
+                    ? t('reports.documentExists', { version: formatDocumentVersion(selectedDocumentStatus.versionNumber) })
                     : null}
                 </Alert>
                 {selectedDocumentStatus?.provenance === 'legacy' ? (

@@ -372,6 +372,7 @@ const ptBR: TranslationDictionary = {
   'reports.downloadVersionPdf': 'Baixar a versão {{version}} como PDF',
   'reports.couldNotLoadVersions': 'Não foi possível carregar o histórico de versões.',
   'reports.couldNotLoadVersion': 'Não foi possível carregar esta versão.',
+  'reports.versionContentUnavailable': 'O snapshot selecionado está disponível, mas o conteúdo do relatório não pôde ser carregado.',
   'reports.couldNotCompareVersions': 'Não foi possível comparar as versões.',
   'reports.couldNotExportVersion': 'Não foi possível exportar a versão selecionada.',
   'reports.couldNotRestoreVersion': 'Não foi possível restaurar a versão selecionada.',
