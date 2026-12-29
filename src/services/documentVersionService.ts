@@ -193,6 +193,28 @@ function asNumber(value: unknown): number {
   return Number.isFinite(number) ? number : 0
 }
 
+function normalizeDocumentVersionNumber(value: unknown): number {
+  const number = asNumber(value)
+  if (number <= 0) {
+    return 1
+  }
+  if (number < 1) {
+    return Math.max(1, Math.round(number * 10))
+  }
+  return Math.max(1, Math.trunc(number))
+}
+
+function resolveDocumentVersionNumber(sequence: unknown, label: string | null): number {
+  if (asNumber(sequence) > 0) {
+    return normalizeDocumentVersionNumber(sequence)
+  }
+  return normalizeDocumentVersionNumber(label)
+}
+
+export function formatDocumentVersion(sequence: number): string {
+  return `${normalizeDocumentVersionNumber(sequence)}.0`
+}
+
 function unwrapCollection(payload: unknown): unknown[] {
   if (Array.isArray(payload)) {
     return payload
@@ -296,14 +318,18 @@ function normalizeVersion(payload: unknown, documentId: string): DocumentVersion
     return null
   }
   const components = normalizeComponents(record.components ?? asRecord(record.snapshot)?.components)
-  const sequence = asNumber(record.sequence ?? record.versionNumber ?? record.number)
+  const backendLabel = asString(record.label) ?? asString(record.versionLabel)
+  const sequence = resolveDocumentVersionNumber(
+    record.sequence ?? record.versionNumber ?? record.number,
+    backendLabel,
+  )
   const provenance = asRecord(record.provenance)
   return {
     ...metadata,
     id,
     documentId: asString(record.documentId) ?? documentId,
     sequence,
-    label: asString(record.label) ?? asString(record.versionLabel) ?? sequence.toFixed(1),
+    label: formatDocumentVersion(sequence),
     createdAt: asString(record.createdAt) ?? '',
     parentVersionId: asString(record.parentVersionId),
     restoredFromVersionId: asString(record.restoredFromVersionId),
@@ -455,7 +481,7 @@ async function fetchLegacyExistingDocument(baseName: string): Promise<ExistingDo
     if (parseComboDocumentName(asString(record?.documentName) ?? '')?.baseName !== baseName) {
       continue
     }
-    const versionNumber = asNumber(record?.versionNumber)
+    const versionNumber = normalizeDocumentVersionNumber(record?.versionNumber)
     if (!latest || versionNumber > latest.versionNumber) {
       latest = {
         versionNumber,
@@ -812,7 +838,7 @@ export async function fetchReportPdf(
       `${REPORTER_API_PATH}/report/${encodeURIComponent(documentOrFileName)}/pdf`,
       window.location.origin,
     )
-    pdfUrl.searchParams.set('versionNumber', legacyVersionNumber.toFixed(1))
+    pdfUrl.searchParams.set('versionNumber', formatDocumentVersion(legacyVersionNumber))
     response = await fetch(pdfUrl, { method: 'GET', headers: { Accept: 'application/pdf' } })
   } else {
     response = await fetch(

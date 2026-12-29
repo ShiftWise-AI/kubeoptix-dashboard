@@ -65,6 +65,7 @@ import {
   fetchStoredReportPdf,
   fetchVersionManifest,
   fetchVersionArchive,
+  formatDocumentVersion,
   publishDocumentVersion,
   restoreDocumentVersion,
   saveDocumentDraft,
@@ -953,7 +954,7 @@ function DocumentDependenciesPage({
             fileName: reportName,
             documentId: existingDocument.documentId,
             versionId: existingDocument.currentVersionId,
-            versionLabel: existingDocument.versionNumber.toFixed(1),
+            versionLabel: formatDocumentVersion(existingDocument.versionNumber),
           })
           setIsLoadingVersions(true)
           void fetchDocumentVersions(existingDocument.documentId)
@@ -1072,7 +1073,7 @@ function DocumentDependenciesPage({
       return (
         <Flex spaceItems={{ default: 'spaceItemsXs' }} flexWrap={{ default: 'wrap' }}>
           <Label isCompact color="green" icon={<CheckCircleIcon />}>
-            {t('reports.versioned', { version: status.versionNumber.toFixed(1) })}
+            {t('reports.versioned', { version: formatDocumentVersion(status.versionNumber) })}
           </Label>
           {status.hasDraft ? <Label isCompact color="yellow">{t('reports.pendingDraft')}</Label> : null}
           {status.completeness !== 'complete'
@@ -1518,7 +1519,7 @@ function DocumentDependenciesPage({
               <>
                 <Alert isInline variant="info" title={t('reports.versionHelp')}>
                   {selectedDocumentStatus?.isVersioned
-                    ? t('reports.documentExists', { version: selectedDocumentStatus.versionNumber.toFixed(1) })
+                    ? t('reports.documentExists', { version: formatDocumentVersion(selectedDocumentStatus.versionNumber) })
                     : null}
                 </Alert>
                 {selectedDocumentStatus?.provenance === 'legacy' ? (

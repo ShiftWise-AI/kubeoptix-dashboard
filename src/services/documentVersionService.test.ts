@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_DOCUMENTS_PATH } from '../config/api'
 import {
+  fetchDocumentVersions,
+  fetchExistingDocument,
   fetchVersionArchive,
   fetchReportPdf,
   fetchStoredReportPdf,
+  formatDocumentVersion,
   publishDocumentVersion,
   restoreDocumentVersion,
   saveDocumentDraft,
@@ -59,6 +62,55 @@ afterEach(() => {
 })
 
 describe('document version client', () => {
+  it.each([
+    [1, '1.0'],
+    [2, '2.0'],
+    [0.1, '1.0'],
+    [0.2, '2.0'],
+    [3.1, '3.0'],
+  ])('formats sequence %s as %s', (sequence, expected) => {
+    expect(formatDocumentVersion(sequence)).toBe(expected)
+  })
+
+  it('normalizes backend labels to n.0 while preserving sequence order', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json([
+      { ...versionPayload('version-1'), sequence: 1, label: '0.1' },
+      { ...versionPayload('version-2'), sequence: 2, label: '0.2' },
+    ]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchDocumentVersions('document-1')).resolves.toMatchObject([
+      { id: 'version-2', sequence: 2, label: '2.0' },
+      { id: 'version-1', sequence: 1, label: '1.0' },
+    ])
+  })
+
+  it('normalizes legacy version numbers to shared sequences', async () => {
+    const comboName = 'assessment::00000000-0000-0000-0000-000000000001::00000000-0000-0000-0000-000000000002'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json([{
+        documentName: comboName,
+        title: 'Assessment',
+        projectManager: 'Manager',
+        costumer: 'Customer',
+        authorId: 'author-1',
+        costumersListId: 'customer-1',
+      }]))
+      .mockResolvedValueOnce(Response.json([{
+        documentName: comboName,
+        versionNumber: 0.2,
+        description: 'Complete snapshot',
+        markdownContent: '# Report',
+      }]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchExistingDocument('assessment')).resolves.toMatchObject({
+      versionNumber: 2,
+      legacy: true,
+    })
+  })
+
   it('creates one logical document with an aggregated draft instead of author x customer rows', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json([]))
@@ -91,7 +143,9 @@ describe('document version client', () => {
       .mockResolvedValueOnce(Response.json(versionPayload()))
     vi.stubGlobal('fetch', fetchMock)
 
-    await publishDocumentVersion('document-1', 'version-1', 'retry-key', '"document-1"')
+    await expect(
+      publishDocumentVersion('document-1', 'version-1', 'retry-key', '"document-1"'),
+    ).resolves.toMatchObject({ sequence: 2, label: '2.0' })
     await publishDocumentVersion('document-1', 'version-1', 'retry-key', '"document-1"')
 
     for (const call of fetchMock.mock.calls) {
@@ -154,6 +208,18 @@ describe('document version client', () => {
       `${SETTINGS_DOCUMENTS_PATH}/document-1/versions/version-1/pdf`,
       expect.objectContaining({ method: 'GET' }),
     )
+  })
+
+  it('exports legacy PDFs with the canonical version number', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(new Blob(['pdf'])))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('window', { location: { origin: 'http://localhost' } })
+
+    await expect(fetchReportPdf('assessment.md', '# Report', 0.2)).resolves.toBeInstanceOf(Blob)
+
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/pdf?versionNumber=2.0')
   })
 
   it('exports the stored report through the reporter service', async () => {
