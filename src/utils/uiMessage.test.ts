@@ -4,7 +4,7 @@ import type { TranslationKey, TranslationParams } from '../i18n/types'
 import { ApiRequestError } from '../services/httpClient'
 import { formatUiMessage, LocalizedError, toUiMessage } from './uiMessage'
 
-const tFor = (locale: 'en-US' | 'it-IT') =>
+const tFor = (locale: 'pt-BR' | 'en-US' | 'es-ES' | 'it-IT') =>
   (key: TranslationKey, params?: TranslationParams) => translate(locale, key, params)
 
 describe('uiMessage', () => {
@@ -34,6 +34,19 @@ describe('uiMessage', () => {
       toUiMessage(new LocalizedError('harvester.noNamespacesReturned'), 'harvester.couldNotLoadNamespaces'),
       tFor('it-IT'),
     )).toBe(translate('it-IT', 'harvester.noNamespacesReturned'))
+  })
+
+  it('maps stable versioning failures to the active locale', () => {
+    const message = toUiMessage(
+      new ApiRequestError('conflict', 409, { code: 'VERSION_CONFLICT' }),
+      'reports.couldNotPublishVersion',
+    )
+
+    for (const locale of ['pt-BR', 'en-US', 'es-ES', 'it-IT'] as const) {
+      expect(formatUiMessage(message, tFor(locale))).toBe(
+        translate(locale, 'reports.versionConflict'),
+      )
+    }
   })
 
   it('falls back to the provided key for unknown errors', () => {

@@ -4,6 +4,7 @@ import {
   SETTINGS_DOCUMENTS_PATH,
   SETTINGS_VERSIONS_PATH,
 } from '../config/api'
+import { LocalizedError } from '../utils/uiMessage'
 import { ApiRequestError, executeRequest } from './httpClient'
 
 export type Person = {
@@ -18,23 +19,102 @@ export type ReportMetadataOptions = {
   authors: Person[]
 }
 
-export type SaveDocumentInput = {
-  // documentName is the base identity (derived from the report file name). The API only
-  // stores one authorId/costumersListId per document row (PK/UK = documentName), so when
-  // multiple authors/customers are selected, one document row per author x customer
-  // combination is created/updated, all sharing the same base name + version number.
-  documentName: string
+export type DocumentComponentKind = 'report' | 'appendix' | 'asset'
+
+export type DocumentComponent = {
+  kind: DocumentComponentKind
+  logicalPath: string
+  ordinal: number
+  content?: string
+  mimeType?: string
+  size?: number
+  checksum?: string
+}
+
+export type DocumentMetadata = {
   title: string
   projectManager: string
   costumer: string
   authorIds: string[]
   costumersListIds: string[]
-  // Required by VersionRequest.description on the API; distinct from the document title.
   description: string
+}
+
+export type SaveDocumentInput = DocumentMetadata & {
+  documentName: string
+  markdownContent: string
+  appendixFileNames?: string[]
+  assetFileNames?: string[]
+}
+
+export type DocumentCompleteness = 'complete' | 'incomplete' | 'conflicting'
+export type DocumentProvenance = 'created' | 'restored' | 'legacy'
+
+export type DocumentVersion = DocumentMetadata & {
+  id: string
+  documentId: string
+  sequence: number
+  label: string
+  createdAt: string
+  parentVersionId: string | null
+  restoredFromVersionId: string | null
+  completeness: DocumentCompleteness
+  provenance: DocumentProvenance
+  provenanceDetail: string | null
+  etag: string | null
+  components: DocumentComponent[]
   markdownContent: string
 }
 
+export type DocumentDraft = DocumentMetadata & {
+  updatedAt: string | null
+  baseVersionId: string | null
+  etag: string | null
+  components: DocumentComponent[]
+  markdownContent: string
+}
+
+export type DocumentState = {
+  id: string
+  alias: string
+  etag: string | null
+  currentVersionId: string | null
+  currentVersion: DocumentVersion | null
+  draft: DocumentDraft | null
+  archived: boolean
+}
+
+export type ExistingDocumentSummary = DocumentMetadata & {
+  documentId: string
+  etag: string | null
+  currentVersionId: string | null
+  versionNumber: number
+  draft: DocumentDraft | null
+  markdownContent: string
+  completeness: DocumentCompleteness
+  provenance: DocumentProvenance
+  provenanceDetail: string | null
+  legacy: boolean
+}
+
+export type DocumentVersionComparison = {
+  fromVersionId: string
+  toVersionId: string
+  metadata: unknown[]
+  components: unknown[]
+}
+
+export type DocumentVersionManifest = {
+  versionId: string
+  checksum: string | null
+  generatedAt: string | null
+  components: DocumentComponent[]
+  raw: Record<string, unknown>
+}
+
 const REPORTER_API_PATH = '/api/reporter'
+const COMBO_DELIMITER = '::'
+const COMBO_DOCUMENT_NAME_PATTERN = /^(.*)::([0-9a-fA-F-]{36})::([0-9a-fA-F-]{36})$/
 
 function normalizePeople(payload: unknown): Person[] {
   if (!Array.isArray(payload)) {
@@ -86,70 +166,219 @@ export async function deletePerson(kind: 'author' | 'customer', id: string): Pro
 }
 
 export async function fetchReportMetadataOptions(): Promise<ReportMetadataOptions> {
-  const [customers, authors] = await Promise.all([
-    fetchPeople(SETTINGS_COSTUMERS_LIST_PATH),
-    fetchPeople(SETTINGS_AUTHORS_PATH),
-  ])
-
-  return { customers, authors }
+  return fetchDocumentDependencies()
 }
 
-function getDocumentPath(documentName: string): string {
-  return `${SETTINGS_DOCUMENTS_PATH}/${encodeURIComponent(documentName)}`
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
 }
 
-// Author/customer UUIDs never contain "::", so this delimiter safely encodes the
-// (baseName, authorId, costumersListId) combo into a single unique documentName.
-const COMBO_DELIMITER = '::'
-const COMBO_DOCUMENT_NAME_PATTERN = /^(.*)::([0-9a-fA-F-]{36})::([0-9a-fA-F-]{36})$/
-
-function buildComboDocumentName(baseName: string, authorId: string, costumersListId: string): string {
-  return `${baseName}${COMBO_DELIMITER}${authorId}${COMBO_DELIMITER}${costumersListId}`
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-function parseComboDocumentName(documentName: string): { baseName: string; authorId: string; costumersListId: string } | null {
-  const match = COMBO_DOCUMENT_NAME_PATTERN.exec(documentName)
-  if (!match) {
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value
+    .map((item) => typeof item === 'string'
+      ? item
+      : asString(asRecord(item)?.id))
+    .filter((item): item is string => item !== null)
+}
+
+function asNumber(value: unknown): number {
+  const number = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+
+function unwrapCollection(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) {
+    return payload
+  }
+  const record = asRecord(payload)
+  if (!record) {
+    return []
+  }
+  for (const key of ['items', 'content', 'documents', 'versions', 'data']) {
+    if (Array.isArray(record[key])) {
+      return record[key]
+    }
+  }
+  return [record]
+}
+
+function normalizeComponents(payload: unknown): DocumentComponent[] {
+  if (!Array.isArray(payload)) {
+    return []
+  }
+  return payload.flatMap((item, index): DocumentComponent[] => {
+    const record = asRecord(item)
+    const logicalPath = asString(record?.logicalPath) ?? asString(record?.path)
+    const rawKind = asString(record?.kind) ?? asString(record?.type)
+    if (!record || !logicalPath || !rawKind || !['report', 'appendix', 'asset'].includes(rawKind)) {
+      return []
+    }
+    return [{
+      kind: rawKind as DocumentComponentKind,
+      logicalPath,
+      ordinal: asNumber(record.ordinal) || index,
+      content: asString(record.content) ?? asString(record.markdownContent) ?? undefined,
+      mimeType: asString(record.mimeType) ?? asString(record.contentType) ?? undefined,
+      size: typeof record.size === 'number' ? record.size : undefined,
+      checksum: asString(record.checksum) ?? asString(record.sha256) ?? undefined,
+    }]
+  })
+}
+
+function normalizeMetadata(payload: unknown): DocumentMetadata | null {
+  const record = asRecord(payload)
+  const metadata = asRecord(record?.metadata) ?? record
+  if (!metadata) {
     return null
   }
-
-  return { baseName: match[1], authorId: match[2], costumersListId: match[3] }
-}
-
-type DocumentRecord = {
-  documentName: string
-  title: string
-  projectManager: string
-  costumer: string
-  authorId: string | null
-  costumersListId: string | null
-}
-
-function normalizeDocumentRecord(payload: unknown): DocumentRecord | null {
-  if (typeof payload !== 'object' || payload === null) {
-    return null
-  }
-
-  const record = payload as Record<string, unknown>
-  if (typeof record.documentName !== 'string') {
-    return null
-  }
-
   return {
-    documentName: record.documentName,
-    title: typeof record.title === 'string' ? record.title : '',
-    projectManager: typeof record.projectManager === 'string' ? record.projectManager : '',
-    costumer: typeof record.costumer === 'string' ? record.costumer : '',
-    authorId: typeof record.authorId === 'string' ? record.authorId : null,
-    costumersListId: typeof record.costumersListId === 'string' ? record.costumersListId : null,
+    title: asString(metadata.title) ?? '',
+    projectManager: asString(metadata.projectManager) ?? '',
+    costumer: asString(metadata.costumer) ?? asString(metadata.customer) ?? asString(metadata.customerName) ?? '',
+    authorIds: asStringArray(metadata.authorIds ?? metadata.authors),
+    costumersListIds: asStringArray(
+      metadata.costumersListIds ?? metadata.customers ?? metadata.customerIds,
+    ),
+    description: asString(metadata.description) ?? '',
   }
 }
 
-// Fetches the document by its unique documentName; returns null when it does not exist yet.
-async function fetchDocument(documentName: string): Promise<DocumentRecord | null> {
+function normalizeCompleteness(value: unknown): DocumentCompleteness {
+  if (value === 'incomplete' || value === 'conflicting') {
+    return value
+  }
+  return 'complete'
+}
+
+function normalizeProvenance(value: unknown): DocumentProvenance {
+  if (value === 'restored' || value === 'legacy' || value === 'migrated') {
+    return value === 'migrated' ? 'legacy' : value
+  }
+  return 'created'
+}
+
+function normalizeDraft(payload: unknown, etag: string | null): DocumentDraft | null {
+  const record = asRecord(payload)
+  const metadata = normalizeMetadata(record?.draft ?? record)
+  if (!record || !metadata) {
+    return null
+  }
+  const components = normalizeComponents(record.components ?? asRecord(record.content)?.components)
+  const markdownContent = asString(record.markdownContent)
+    ?? asString(record.reportContent)
+    ?? components.find((component) => component.kind === 'report')?.content
+    ?? ''
+  return {
+    ...metadata,
+    updatedAt: asString(record.updatedAt),
+    baseVersionId: asString(record.baseVersionId),
+    etag: etag ?? asString(record.etag),
+    components,
+    markdownContent,
+  }
+}
+
+function normalizeVersion(payload: unknown, documentId: string): DocumentVersion | null {
+  const record = asRecord(payload)
+  const metadata = normalizeMetadata(record?.snapshot ?? record)
+  if (!record || !metadata) {
+    return null
+  }
+  const id = asString(record.id) ?? asString(record.versionId)
+  if (!id) {
+    return null
+  }
+  const components = normalizeComponents(record.components ?? asRecord(record.snapshot)?.components)
+  const sequence = asNumber(record.sequence ?? record.versionNumber ?? record.number)
+  const provenance = asRecord(record.provenance)
+  return {
+    ...metadata,
+    id,
+    documentId: asString(record.documentId) ?? documentId,
+    sequence,
+    label: asString(record.label) ?? asString(record.versionLabel) ?? sequence.toFixed(1),
+    createdAt: asString(record.createdAt) ?? '',
+    parentVersionId: asString(record.parentVersionId),
+    restoredFromVersionId: asString(record.restoredFromVersionId),
+    completeness: normalizeCompleteness(record.completeness ?? record.status),
+    provenance: normalizeProvenance(provenance?.kind ?? record.provenance),
+    provenanceDetail: asString(provenance?.detail ?? record.provenanceDetail),
+    etag: asString(record.etag),
+    components,
+    markdownContent: asString(record.markdownContent)
+      ?? components.find((component) => component.kind === 'report')?.content
+      ?? '',
+  }
+}
+
+function normalizeDocument(payload: unknown, etag: string | null = null): DocumentState | null {
+  const record = asRecord(payload)
+  const id = asString(record?.id) ?? asString(record?.documentId)
+  if (!record || !id) {
+    return null
+  }
+  const alias = asString(record.alias)
+    ?? asString(record.legacyName)
+    ?? asString(record.documentName)
+    ?? ''
+  if (!alias) {
+    return null
+  }
+  const currentVersion = normalizeVersion(record.currentVersion, id)
+  return {
+    id,
+    alias,
+    etag: etag ?? asString(record.etag),
+    currentVersionId: asString(record.currentVersionId) ?? currentVersion?.id ?? null,
+    currentVersion,
+    draft: normalizeDraft(record.draft, asString(record.draftEtag)),
+    archived: record.archived === true || record.status === 'archived',
+  }
+}
+
+function documentPath(documentId: string): string {
+  return `${SETTINGS_DOCUMENTS_PATH}/${encodeURIComponent(documentId)}`
+}
+
+function draftPath(documentId: string): string {
+  return `${documentPath(documentId)}/draft`
+}
+
+function versionsPath(documentId: string): string {
+  return `${documentPath(documentId)}/versions`
+}
+
+function versionPath(documentId: string, versionId: string): string {
+  return `${versionsPath(documentId)}/${encodeURIComponent(versionId)}`
+}
+
+async function findDocumentByAlias(alias: string): Promise<DocumentState | null> {
+  const result = await executeRequest(
+    'GET',
+    `${SETTINGS_DOCUMENTS_PATH}?alias=${encodeURIComponent(alias)}`,
+  )
+  return unwrapCollection(result.payload)
+    .map((item) => normalizeDocument(item, result.headers.get('ETag')))
+    .find((item): item is DocumentState => item !== null && item.alias === alias && !item.archived)
+    ?? null
+}
+
+async function fetchDocument(documentId: string): Promise<DocumentState | null> {
+  const result = await executeRequest('GET', documentPath(documentId))
+  return normalizeDocument(result.payload, result.headers.get('ETag'))
+}
+
+async function fetchDraft(documentId: string): Promise<DocumentDraft | null> {
   try {
-    const response = await executeRequest('GET', getDocumentPath(documentName))
-    return normalizeDocumentRecord(response.payload)
+    const result = await executeRequest('GET', draftPath(documentId))
+    return normalizeDraft(result.payload, result.headers.get('ETag'))
   } catch (error) {
     if (error instanceof ApiRequestError && error.statusCode === 404) {
       return null
@@ -158,89 +387,85 @@ async function fetchDocument(documentName: string): Promise<DocumentRecord | nul
   }
 }
 
-// Fetches every document row whose documentName belongs to this base name (i.e. every
-// author x customer combo saved for the same report).
-async function fetchDocumentCombos(baseName: string): Promise<DocumentRecord[]> {
-  const response = await executeRequest('GET', SETTINGS_DOCUMENTS_PATH)
-  if (!Array.isArray(response.payload)) {
-    return []
+async function hydrateDocument(documentId: string, fallback: DocumentState | null): Promise<DocumentState> {
+  let document = fallback
+  if (!document || !document.currentVersion) {
+    document = await fetchDocument(documentId) ?? document
   }
-
-  return response.payload
-    .map((item) => normalizeDocumentRecord(item))
-    .filter((item): item is DocumentRecord => item !== null)
-    .filter((item) => parseComboDocumentName(item.documentName)?.baseName === baseName)
+  if (!document) {
+    throw new ApiRequestError('The document response did not include a UUID.', 502, null, 'invalidResponse')
+  }
+  const draft = document.draft ?? await fetchDraft(documentId)
+  const hydrated: DocumentState = { ...document, draft }
+  if (hydrated.currentVersion || !hydrated.currentVersionId) {
+    return hydrated
+  }
+  return {
+    ...hydrated,
+    currentVersion: await fetchDocumentVersion(documentId, hydrated.currentVersionId),
+  }
 }
 
-export type ExistingDocumentSummary = {
+function parseComboDocumentName(documentName: string): { baseName: string; authorId: string; costumersListId: string } | null {
+  const match = COMBO_DOCUMENT_NAME_PATTERN.exec(documentName)
+  return match ? { baseName: match[1], authorId: match[2], costumersListId: match[3] } : null
+}
+
+type LegacyDocumentRecord = {
+  documentName: string
   title: string
   projectManager: string
   costumer: string
-  authorIds: string[]
-  costumersListIds: string[]
-  description: string
-  markdownContent: string
-  versionNumber: number
+  authorId: string | null
+  costumersListId: string | null
 }
 
-// Finds the highest-numbered version among this base name's combo documents and returns its
-// number + description + markdown content (both now live only on `versions`, not `documents`).
-async function fetchLatestVersionForBaseName(baseName: string): Promise<{ versionNumber: number; description: string; markdownContent: string } | null> {
-  const versionsResponse = await executeRequest('GET', SETTINGS_VERSIONS_PATH)
-  if (!Array.isArray(versionsResponse.payload)) {
+function normalizeLegacyDocumentRecord(payload: unknown): LegacyDocumentRecord | null {
+  const record = asRecord(payload)
+  if (!record || !asString(record.documentName)) {
     return null
   }
-
-  let latest: { versionNumber: number; description: string; markdownContent: string } | null = null
-  for (const item of versionsResponse.payload) {
-    if (typeof item !== 'object' || item === null) {
-      continue
-    }
-
-    const record = item as Record<string, unknown>
-    const documentName = typeof record.documentName === 'string' ? record.documentName : ''
-    if (parseComboDocumentName(documentName)?.baseName !== baseName) {
-      continue
-    }
-
-    const versionNumber = typeof record.versionNumber === 'number'
-      ? record.versionNumber
-      : Number(record.versionNumber)
-
-    if (!Number.isFinite(versionNumber)) {
-      continue
-    }
-
-    if (!latest || versionNumber > latest.versionNumber) {
-      latest = {
-        versionNumber,
-        description: typeof record.description === 'string' ? record.description : '',
-        markdownContent: typeof record.markdownContent === 'string' ? record.markdownContent : '',
-      }
-    }
+  return {
+    documentName: record.documentName as string,
+    title: asString(record.title) ?? '',
+    projectManager: asString(record.projectManager) ?? '',
+    costumer: asString(record.costumer) ?? '',
+    authorId: asString(record.authorId),
+    costumersListId: asString(record.costumersListId),
   }
-
-  return latest
 }
 
-// Looks up every document combo saved for this base name and aggregates them: authors/customers
-// are the union across combos, and the markdown content/version number come from the latest
-// saved version (documents no longer store markdownContent themselves).
-export async function fetchExistingDocument(baseName: string): Promise<ExistingDocumentSummary | null> {
-  const normalizedBaseName = baseName.trim()
-  if (!normalizedBaseName) {
-    return null
-  }
+async function fetchLegacyDocumentCombos(baseName: string): Promise<LegacyDocumentRecord[]> {
+  const response = await executeRequest('GET', SETTINGS_DOCUMENTS_PATH)
+  return unwrapCollection(response.payload)
+    .map(normalizeLegacyDocumentRecord)
+    .filter((item): item is LegacyDocumentRecord => item !== null)
+    .filter((item) => parseComboDocumentName(item.documentName)?.baseName === baseName)
+}
 
-  const combos = await fetchDocumentCombos(normalizedBaseName)
+async function fetchLegacyExistingDocument(baseName: string): Promise<ExistingDocumentSummary | null> {
+  const combos = await fetchLegacyDocumentCombos(baseName)
   if (combos.length === 0) {
     return null
   }
-
-  const latestVersion = await fetchLatestVersionForBaseName(normalizedBaseName)
-
+  const versionsResponse = await executeRequest('GET', SETTINGS_VERSIONS_PATH)
+  let latest: { versionNumber: number; description: string; markdownContent: string } | null = null
+  for (const item of unwrapCollection(versionsResponse.payload)) {
+    const record = asRecord(item)
+    if (parseComboDocumentName(asString(record?.documentName) ?? '')?.baseName !== baseName) {
+      continue
+    }
+    const versionNumber = asNumber(record?.versionNumber)
+    if (!latest || versionNumber > latest.versionNumber) {
+      latest = {
+        versionNumber,
+        description: asString(record?.description) ?? '',
+        markdownContent: asString(record?.markdownContent) ?? '',
+      }
+    }
+  }
   const representative = combos[0]
-  return {
+  const metadata = {
     title: representative.title,
     projectManager: representative.projectManager,
     costumer: representative.costumer,
@@ -250,153 +475,368 @@ export async function fetchExistingDocument(baseName: string): Promise<ExistingD
     costumersListIds: Array.from(new Set(
       combos.map((combo) => combo.costumersListId).filter((id): id is string => id !== null),
     )),
-    description: latestVersion?.description ?? '',
-    markdownContent: latestVersion?.markdownContent ?? '',
-    versionNumber: latestVersion?.versionNumber ?? 0,
+    description: latest?.description ?? '',
+  }
+  return {
+    ...metadata,
+    documentId: baseName,
+    etag: null,
+    currentVersionId: null,
+    versionNumber: latest?.versionNumber ?? 0,
+    draft: null,
+    markdownContent: latest?.markdownContent ?? '',
+    completeness: 'incomplete',
+    provenance: 'legacy',
+    provenanceDetail: 'legacy',
+    legacy: true,
   }
 }
 
-// Creates or updates one document row per selected author x customer combination, then appends
-// a version snapshot for each combo. The API now owns version numbering (see VersionsResource):
-// it auto-increments per documentName and reuses the latest version when nothing changed, so the
-// versionNumber sent here is ignored by the server — the persisted value from its response is
-// what must be trusted and surfaced to the caller.
-export async function saveDocument(input: SaveDocumentInput): Promise<number> {
-  if (input.authorIds.length === 0) {
-    throw new Error('Select at least one author.')
+export async function fetchExistingDocument(baseName: string): Promise<ExistingDocumentSummary | null> {
+  const normalizedBaseName = baseName.trim()
+  if (!normalizedBaseName) {
+    return null
   }
-
-  if (input.costumersListIds.length === 0) {
-    throw new Error('Select at least one customer.')
+  const found = await findDocumentByAlias(normalizedBaseName)
+  if (!found) {
+    return fetchLegacyExistingDocument(normalizedBaseName)
   }
+  const document = await hydrateDocument(found.id, found)
+  const snapshot = document.draft ?? document.currentVersion
+  const metadata = snapshot ?? {
+    title: normalizedBaseName,
+    projectManager: '',
+    costumer: '',
+    authorIds: [],
+    costumersListIds: [],
+    description: '',
+  }
+  return {
+    ...metadata,
+    documentId: document.id,
+    etag: document.draft?.etag ?? document.etag,
+    currentVersionId: document.currentVersionId,
+    versionNumber: document.currentVersion?.sequence ?? 0,
+    draft: document.draft,
+    markdownContent: snapshot?.markdownContent ?? '',
+    completeness: document.currentVersion?.completeness ?? 'complete',
+    provenance: document.currentVersion?.provenance ?? 'created',
+    provenanceDetail: document.currentVersion?.provenanceDetail ?? null,
+    legacy: document.currentVersion?.provenance === 'legacy',
+  }
+}
 
+function buildComponents(input: SaveDocumentInput): DocumentComponent[] {
+  const appendices = (input.appendixFileNames ?? []).map((logicalPath, index) => ({
+    kind: 'appendix' as const,
+    logicalPath,
+    ordinal: index,
+  }))
+  const assets = (input.assetFileNames ?? []).map((logicalPath, index) => ({
+    kind: 'asset' as const,
+    logicalPath,
+    ordinal: index,
+  }))
+  return [{
+    kind: 'report',
+    logicalPath: `${input.documentName}.md`,
+    ordinal: 0,
+    content: input.markdownContent,
+    mimeType: 'text/markdown',
+  }, ...appendices, ...assets]
+}
+
+function buildDraftPayload(input: SaveDocumentInput): Record<string, unknown> {
+  return {
+    metadata: {
+      title: input.title,
+      description: input.description,
+      projectManager: input.projectManager,
+      costumer: input.costumer,
+      authorIds: input.authorIds,
+      costumersListIds: input.costumersListIds,
+    },
+    components: buildComponents(input),
+  }
+}
+
+export async function saveDocumentDraft(input: SaveDocumentInput): Promise<{ document: DocumentState; draft: DocumentDraft }> {
+  if (input.authorIds.length === 0 || input.costumersListIds.length === 0) {
+    throw new LocalizedError('reports.completeFields')
+  }
   if (!input.description.trim()) {
-    throw new Error('Description is required.')
+    throw new LocalizedError('reports.completeFields')
   }
 
-  let savedVersionNumber: number | null = null
-
-  for (const authorId of input.authorIds) {
-    for (const costumersListId of input.costumersListIds) {
-      const comboDocumentName = buildComboDocumentName(input.documentName, authorId, costumersListId)
-      // DocumentRequest no longer has a markdownContent field; only `versions` stores it.
-      const documentPayload = {
-        documentName: comboDocumentName,
-        title: input.title,
-        projectManager: input.projectManager,
-        costumer: input.costumer,
-        authorId,
-        costumersListId,
-      }
-
-      const existingDocument = await fetchDocument(comboDocumentName)
-      if (existingDocument) {
-        await executeRequest('PUT', getDocumentPath(comboDocumentName), documentPayload)
-      } else {
-        await executeRequest('POST', SETTINGS_DOCUMENTS_PATH, documentPayload)
-      }
-
-      // The backend rejects the request with 400 if `description` is missing/blank.
-      const versionResponse = await executeRequest('POST', SETTINGS_VERSIONS_PATH, {
-        description: input.description.trim(),
-        markdownContent: input.markdownContent,
-        documentName: comboDocumentName,
-      })
-
-      const payload = versionResponse.payload as Record<string, unknown> | null
-      const versionNumber = typeof payload?.versionNumber === 'string'
-        ? Number(payload.versionNumber)
-        : null
-      if (versionNumber !== null && Number.isFinite(versionNumber)) {
-        savedVersionNumber = versionNumber
-      }
+  const existing = await findDocumentByAlias(input.documentName)
+  const draftPayload = buildDraftPayload(input)
+  if (existing) {
+    const headers = existing.draft?.etag ? { 'If-Match': existing.draft.etag } : undefined
+    const result = await executeRequest('PUT', draftPath(existing.id), draftPayload, { headers })
+    const draft = normalizeDraft(result.payload, result.headers.get('ETag'))
+    if (!draft) {
+      throw new ApiRequestError('The API did not return the saved draft.', 502, result.payload, 'invalidResponse')
     }
+    return { document: { ...existing, draft }, draft }
   }
 
-  if (savedVersionNumber === null) {
-    throw new Error('The API did not return a version number for the saved document.')
+  const result = await executeRequest('POST', SETTINGS_DOCUMENTS_PATH, {
+    alias: input.documentName,
+    draft: draftPayload,
+  })
+  let document = normalizeDocument(result.payload, result.headers.get('ETag'))
+  if (!document) {
+    document = await findDocumentByAlias(input.documentName)
   }
-
-  return savedVersionNumber
+  if (!document) {
+    throw new ApiRequestError('The API did not return a document UUID.', 502, result.payload, 'invalidResponse')
+  }
+  const draft = document.draft
+    ? { ...document.draft, etag: document.draft.etag ?? result.headers.get('ETag') }
+    : normalizeDraft(asRecord(result.payload)?.draft, result.headers.get('ETag'))
+  if (!draft) {
+    throw new ApiRequestError('The API did not return the saved draft.', 502, result.payload, 'invalidResponse')
+  }
+  return { document: { ...document, draft }, draft }
 }
 
-// Removes every author x customer combo document row saved under this base name, if any.
+function requireVersion(payload: unknown, documentId: string, etag: string | null = null): DocumentVersion {
+  const version = normalizeVersion(payload, documentId)
+  if (!version) {
+    throw new ApiRequestError('The API did not return a complete version.', 502, payload, 'invalidResponse')
+  }
+  return { ...version, etag: etag ?? version.etag }
+}
+
+export function createIdempotencyKey(): string {
+  return globalThis.crypto?.randomUUID?.()
+    ?? `document-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+export async function publishDocumentVersion(
+  documentId: string,
+  expectedCurrentVersionId: string | null,
+  idempotencyKey: string,
+  etag: string | null = null,
+): Promise<DocumentVersion> {
+  const result = await executeRequest('POST', versionsPath(documentId), {
+    expectedCurrentVersionId,
+  }, {
+    headers: {
+      'Idempotency-Key': idempotencyKey,
+      ...(etag ? { 'If-Match': etag } : {}),
+    },
+  })
+  return requireVersion(result.payload, documentId, result.headers.get('ETag'))
+}
+
+export async function saveDocument(input: SaveDocumentInput): Promise<number> {
+  const { document } = await saveDocumentDraft(input)
+  const version = await publishDocumentVersion(
+    document.id,
+    document.currentVersionId,
+    createIdempotencyKey(),
+  )
+  return version.sequence
+}
+
+export async function fetchDocumentVersions(documentId: string): Promise<DocumentVersion[]> {
+  const result = await executeRequest('GET', versionsPath(documentId))
+  return unwrapCollection(result.payload)
+    .map((item) => normalizeVersion(item, documentId))
+    .filter((item): item is DocumentVersion => item !== null)
+    .sort((left, right) => right.sequence - left.sequence)
+}
+
+export async function fetchDocumentVersion(documentId: string, versionId: string): Promise<DocumentVersion> {
+  const result = await executeRequest('GET', versionPath(documentId, versionId))
+  return requireVersion(result.payload, documentId, result.headers.get('ETag'))
+}
+
+export async function fetchVersionManifest(documentId: string, versionId: string): Promise<DocumentVersionManifest> {
+  const result = await executeRequest('GET', `${versionPath(documentId, versionId)}/manifest`)
+  const record = asRecord(result.payload)
+  if (!record) {
+    throw new ApiRequestError('The API returned an invalid version manifest.', 502, result.payload, 'invalidResponse')
+  }
+  return {
+    versionId: asString(record.versionId) ?? versionId,
+    checksum: asString(record.checksum) ?? asString(record.manifestChecksum),
+    generatedAt: asString(record.generatedAt),
+    components: normalizeComponents(record.components),
+    raw: record,
+  }
+}
+
+export async function compareDocumentVersions(
+  documentId: string,
+  fromVersionId: string,
+  toVersionId: string,
+): Promise<DocumentVersionComparison> {
+  const result = await executeRequest('GET',
+    `${versionsPath(documentId)}/compare?from=${encodeURIComponent(fromVersionId)}&to=${encodeURIComponent(toVersionId)}`)
+  const record = asRecord(result.payload)
+  return {
+    fromVersionId,
+    toVersionId,
+    metadata: Array.isArray(record?.metadata)
+      ? record.metadata
+      : Array.isArray(record?.metadataChanges)
+        ? record.metadataChanges
+        : [],
+    components: Array.isArray(record?.components)
+      ? record.components
+      : Array.isArray(record?.componentChanges)
+        ? record.componentChanges
+        : [],
+  }
+}
+
+export async function restoreDocumentVersion(
+  documentId: string,
+  versionId: string,
+  expectedCurrentVersionId: string | null,
+  idempotencyKey: string,
+  discardPendingDraft = false,
+  etag: string | null = null,
+): Promise<DocumentVersion> {
+  const result = await executeRequest('POST', `${versionPath(documentId, versionId)}/restore`, {
+    expectedCurrentVersionId,
+    discardPendingDraft,
+  }, {
+    headers: {
+      'Idempotency-Key': idempotencyKey,
+      ...(etag ? { 'If-Match': etag } : {}),
+    },
+  })
+  return requireVersion(result.payload, documentId, result.headers.get('ETag'))
+}
+
+export async function discardDocumentDraft(documentId: string, draftEtag: string | null): Promise<void> {
+  await executeRequest('DELETE', draftPath(documentId), undefined, {
+    headers: draftEtag ? { 'If-Match': draftEtag } : undefined,
+  })
+}
+
+export async function archiveDocumentById(documentId: string, etag: string | null): Promise<void> {
+  await executeRequest('POST', `${documentPath(documentId)}/archive`, undefined, {
+    headers: etag ? { 'If-Match': etag } : undefined,
+  })
+}
+
 export async function deleteDocument(baseName: string): Promise<void> {
-  const combos = await fetchDocumentCombos(baseName)
+  const document = await findDocumentByAlias(baseName)
+  if (document) {
+    await archiveDocumentById(document.id, document.etag)
+    return
+  }
+  const combos = await fetchLegacyDocumentCombos(baseName)
   for (const combo of combos) {
-    await executeRequest('DELETE', getDocumentPath(combo.documentName))
+    await executeRequest('DELETE', `${SETTINGS_DOCUMENTS_PATH}/${encodeURIComponent(combo.documentName)}`)
   }
 }
 
-// Lists every distinct base report name (documentName minus the author/customer combo suffix)
-// that has at least one document saved in the database, used to prioritize DB-backed reports
-// in the reports list before falling back to the disk listing API.
 export async function fetchAllDocumentBaseNames(): Promise<string[]> {
   const response = await executeRequest('GET', SETTINGS_DOCUMENTS_PATH)
-  if (!Array.isArray(response.payload)) {
-    return []
-  }
-
-  const baseNames = response.payload
-    .map((item) => normalizeDocumentRecord(item))
-    .filter((item): item is DocumentRecord => item !== null)
-    .map((item) => parseComboDocumentName(item.documentName)?.baseName)
-    .filter((baseName): baseName is string => Boolean(baseName))
-
-  return Array.from(new Set(baseNames))
+  const aliases = unwrapCollection(response.payload).flatMap((item) => {
+    const record = asRecord(item)
+    if (record?.archived === true || record?.status === 'archived') {
+      return []
+    }
+    const alias = asString(record?.alias) ?? asString(record?.legacyName)
+    if (alias) {
+      return [alias]
+    }
+    const documentName = asString(record?.documentName)
+    const parsed = documentName ? parseComboDocumentName(documentName) : null
+    return parsed ? [parsed.baseName] : documentName ? [documentName] : []
+  })
+  return Array.from(new Set(aliases))
 }
 
-function getReporterReportPath(fileName: string): string {
-  return `${REPORTER_API_PATH}/report/${encodeURIComponent(fileName)}`
-}
-
-// PUT only persists the markdown to disk (reporter API responds with {filename, status:"saved"},
-// not a PDF); the actual render lives behind GET /report/{filename}/pdf.
 async function throwOnResponseError(response: Response): Promise<never> {
   const responseText = await response.text()
-  let message = responseText || `Request failed with status ${response.status}`
-
+  let payload: unknown = responseText
   try {
-    const payload = JSON.parse(responseText) as unknown
-    if (typeof payload === 'object' && payload !== null && 'detail' in payload) {
-      message = String((payload as { detail: unknown }).detail)
-    } else if (typeof payload === 'object' && payload !== null && 'error' in payload) {
-      message = String((payload as { error: unknown }).error)
-    }
+    payload = JSON.parse(responseText) as unknown
   } catch {
-    // Keep the plain-text response as the error message.
+    // Preserve plain-text API failures.
   }
-
-  throw new ApiRequestError(message, response.status, responseText)
+  const record = asRecord(payload)
+  const message = asString(record?.detail)
+    ?? asString(record?.message)
+    ?? asString(record?.error)
+    ?? responseText
+    ?? `Request failed with status ${response.status}`
+  throw new ApiRequestError(message, response.status, payload)
 }
 
-// Re-writes the report file to disk (it may have been deleted after being versioned in the DB,
-// and the pdf endpoint retrieves the selected version from configurations-api) then fetches the PDF blob.
+export async function fetchVersionArchive(documentId: string, versionId: string): Promise<Blob> {
+  const response = await fetch(`${versionPath(documentId, versionId)}/archive`, {
+    method: 'GET',
+    headers: { Accept: 'application/zip' },
+  })
+  if (!response.ok) {
+    await throwOnResponseError(response)
+  }
+  return response.blob()
+}
+
+export async function fetchReportPdf(
+  documentId: string,
+  versionId: string,
+  legacyVersionNumber?: never,
+): Promise<Blob>
 export async function fetchReportPdf(
   fileName: string,
   markdownContent: string,
-  versionNumber: number,
+  legacyVersionNumber: number,
+): Promise<Blob>
+export async function fetchReportPdf(
+  documentOrFileName: string,
+  versionIdOrMarkdown: string,
+  legacyVersionNumber?: number,
 ): Promise<Blob> {
-  const saveResponse = await fetch(getReporterReportPath(fileName), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'text/markdown' },
-    body: markdownContent,
-  })
-
-  if (!saveResponse.ok) {
-    await throwOnResponseError(saveResponse)
+  const isLegacy = legacyVersionNumber !== undefined
+  let response: Response
+  if (isLegacy) {
+    const saveResponse = await fetch(`${REPORTER_API_PATH}/report/${encodeURIComponent(documentOrFileName)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/markdown' },
+      body: versionIdOrMarkdown,
+    })
+    if (!saveResponse.ok) {
+      await throwOnResponseError(saveResponse)
+    }
+    const pdfUrl = new URL(
+      `${REPORTER_API_PATH}/report/${encodeURIComponent(documentOrFileName)}/pdf`,
+      window.location.origin,
+    )
+    pdfUrl.searchParams.set('versionNumber', legacyVersionNumber.toFixed(1))
+    response = await fetch(pdfUrl, { method: 'GET', headers: { Accept: 'application/pdf' } })
+  } else {
+    response = await fetch(
+      `${versionPath(documentOrFileName, versionIdOrMarkdown)}/pdf`,
+      { method: 'GET', headers: { Accept: 'application/pdf' } },
+    )
   }
-
-  const pdfUrl = new URL(`${getReporterReportPath(fileName)}/pdf`, window.location.origin)
-  pdfUrl.searchParams.set('versionNumber', versionNumber.toFixed(1))
-  const pdfResponse = await fetch(pdfUrl, {
-    method: 'GET',
-    headers: { Accept: 'application/pdf' },
-  })
-
-  if (!pdfResponse.ok) {
-    await throwOnResponseError(pdfResponse)
+  if (!response.ok) {
+    await throwOnResponseError(response)
   }
+  return response.blob()
+}
 
-  return pdfResponse.blob()
+export async function fetchStoredReportPdf(fileName: string): Promise<Blob> {
+  const response = await fetch(
+    `${REPORTER_API_PATH}/report/${encodeURIComponent(fileName)}/pdf`,
+    { method: 'GET', headers: { Accept: 'application/pdf' } },
+  )
+  if (!response.ok) {
+    await throwOnResponseError(response)
+  }
+  return response.blob()
+}
+
+export function isLegacyDocumentName(documentName: string): boolean {
+  return documentName.includes(COMBO_DELIMITER)
 }

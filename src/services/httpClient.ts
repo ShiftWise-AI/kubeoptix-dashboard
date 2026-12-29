@@ -23,6 +23,7 @@ export type ApiResult = {
 
 export type RequestOptions = {
   timeoutMs?: number
+  headers?: Record<string, string>
 }
 
 export async function executeRequest(
@@ -45,6 +46,7 @@ export async function executeRequest(
       headers: {
         Accept: 'application/json',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...options?.headers,
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: controller?.signal,
