@@ -83,6 +83,7 @@ spec:
             - --provider=openshift
             - --openshift-service-account=kubeoptix-dashboard
             - --upstream=http://127.0.0.1:8080
+            - --upstream-timeout=3m
             - --http-address=0.0.0.0:4180
             - --https-address=
             - --proxy-prefix=/oauth2

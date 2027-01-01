@@ -18,8 +18,15 @@ import {
 import { CheckCircleIcon, CubesIcon, FilterIcon, SearchIcon, SyncAltIcon } from '@patternfly/react-icons'
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table'
 import { useI18n } from '../../i18n'
+import type { NamespaceCollectionState } from '../../services/harvesterService'
 import { SkeletonList } from '../ListStates'
-import { addToSelection, filterNamespaces, getSelectionState, removeFromSelection } from './namespaceSelection'
+import {
+  addToSelection,
+  filterNamespaces,
+  getNamespaceCollectionDisplayState,
+  getSelectionState,
+  removeFromSelection,
+} from './namespaceSelection'
 
 const TABLE_CHECK_CLASS = 'pf-v6-c-table__check'
 
@@ -35,6 +42,8 @@ export interface NamespaceSelectorProps {
   error?: string | null
   /** Namespaces that already have collected data. When omitted, the status column is hidden. */
   collectedNamespaces?: ReadonlySet<string> | null
+  /** Statuses from the current collection, which take precedence over historical data. */
+  collectionStatuses?: Readonly<Record<string, NamespaceCollectionState>> | null
   /** Overrides the empty-state title/description shown when the API returns no namespaces. */
   emptyStateTitle?: string
   emptyStateBody?: string
@@ -52,6 +61,7 @@ export function NamespaceSelector({
   isDisabled = false,
   error = null,
   collectedNamespaces = null,
+  collectionStatuses = null,
   emptyStateTitle,
   emptyStateBody,
   emptyStateAction,
@@ -65,7 +75,7 @@ export function NamespaceSelector({
   const selectedCount = selected.length
   const hasNamespaces = namespaces.length > 0
   const hasRows = filteredNamespaces.length > 0
-  const showStatusColumn = collectedNamespaces !== null
+  const showStatusColumn = collectedNamespaces !== null || collectionStatuses !== null
   const columnCount = showStatusColumn ? 3 : 2
 
   function toggleNamespace(namespace: string, isSelecting: boolean) {
@@ -110,6 +120,28 @@ export function NamespaceSelector({
         </EmptyStateFooter>
       </EmptyState>
     )
+  }
+
+  function renderCollectionStatus(namespace: string) {
+    const state = getNamespaceCollectionDisplayState(namespace, collectedNamespaces, collectionStatuses)
+    switch (state) {
+      case 'completed':
+        return (
+          <Label isCompact color="green" icon={<CheckCircleIcon />}>
+            {t('namespaces.collected')}
+          </Label>
+        )
+      case 'running':
+        return <Label isCompact color="blue">{t('namespaces.collecting')}</Label>
+      case 'pending':
+        return <Label isCompact color="grey">{t('namespaces.pending')}</Label>
+      case 'failed':
+        return <Label isCompact color="red">{t('namespaces.failed')}</Label>
+      case 'unavailable':
+        return <Label isCompact color="orange">{t('namespaces.unavailable')}</Label>
+      default:
+        return <Label isCompact color="grey">{t('namespaces.notCollected')}</Label>
+    }
   }
 
   return (
@@ -212,7 +244,6 @@ export function NamespaceSelector({
               {hasRows ? (
                 filteredNamespaces.map((namespace) => {
                   const isSelected = selectedSet.has(namespace)
-                  const isCollected = collectedNamespaces?.has(namespace) ?? false
                   return (
                     <Tr key={namespace} isRowSelected={isSelected}>
                       <Td className={TABLE_CHECK_CLASS}>
@@ -228,14 +259,8 @@ export function NamespaceSelector({
                         <span className="namespace-name">{namespace}</span>
                       </Td>
                       {showStatusColumn ? (
-                        <Td dataLabel={t('namespaces.columnStatus')}>
-                          {isCollected ? (
-                            <Label isCompact color="green" icon={<CheckCircleIcon />}>
-                              {t('namespaces.collected')}
-                            </Label>
-                          ) : (
-                            <Label isCompact color="grey">{t('namespaces.notCollected')}</Label>
-                          )}
+                        <Td dataLabel={t('namespaces.columnStatus')} aria-live="polite">
+                          {renderCollectionStatus(namespace)}
                         </Td>
                       ) : null}
                     </Tr>

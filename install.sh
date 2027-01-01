@@ -88,6 +88,7 @@ helm upgrade --install "${RELEASE_NAME}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
   "${VALUES_ARGS[@]}" \
   --create-namespace \
+  --server-side=false \
   --rollback-on-failure \
   --wait \
   --timeout 5m \

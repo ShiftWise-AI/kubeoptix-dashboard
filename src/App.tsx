@@ -47,7 +47,14 @@ import DocumentDependenciesPage from './DocumentDependenciesPage'
 import type { DocumentReport } from './DocumentDependenciesPage'
 import { EmptyListState, SkeletonList } from './components/ListStates'
 import dashboardLogo from '../image/logo.png'
-import { fetchSystemSettings, updateSystemSettings, type Language, type SystemSettings } from './services/settingsService'
+import {
+  fetchSystemSettings,
+  getLlmProviderDisplay,
+  updateSystemSettings,
+  type Language,
+  type LlmProviderDisplay,
+  type SystemSettings,
+} from './services/settingsService'
 import { useI18n, type TranslationKey } from './i18n'
 import {
   ANALYZER_ASSESSMENT_NAMESPACES_PATH,
@@ -59,7 +66,18 @@ import {
 import { ApiRequestError, executeRequest } from './services/httpClient'
 import { runAnalysis, type AnalysisMode } from './services/analysisService'
 import { fetchAuthSession, logout, type AuthSession } from './services/authService'
-import { downloadAssessment, getAssessmentDownloadErrorKey } from './services/harvesterService'
+import {
+  downloadAssessment,
+  fetchCollectionStatus,
+  getAssessmentDownloadErrorKey,
+  getCollectionErrorKey,
+  getCollectionFailureKey,
+  isAssessmentCollectionRunning,
+  mergeNamespaceCollectionStatuses,
+  settleNamespaceCollectionStatuses,
+  type NamespaceCollectionState,
+} from './services/harvesterService'
+import { isAssessmentFilesAccessDisabled } from './assessmentFilesState'
 import { formatUiMessage, hasMessageKey, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { useColorScheme } from './theme/colorScheme'
 import { AppMasthead } from './components/shell/AppMasthead'
@@ -67,6 +85,13 @@ import { AppSidebar } from './components/shell/AppSidebar'
 import { WorkflowStepper, type WorkflowStep } from './components/shell/WorkflowStepper'
 import { NamespaceSelector } from './components/namespaces/NamespaceSelector'
 import type { MenuKey } from './components/shell/types'
+import { groupReportFiles } from './reportGrouping'
+import anthropicLogo from '@lobehub/icons-static-svg/icons/anthropic.svg'
+import azureLogo from '@lobehub/icons-static-svg/icons/azure.svg'
+import cursorLogo from '@lobehub/icons-static-svg/icons/cursor.svg'
+import geminiLogo from '@lobehub/icons-static-svg/icons/gemini.svg'
+import openaiLogo from '@lobehub/icons-static-svg/icons/openai.svg'
+import xaiLogo from '@lobehub/icons-static-svg/icons/xai.svg'
 
 
 type ApiResponseState = {
@@ -79,6 +104,8 @@ type ApiResponseState = {
 type AnalyzerReportFile = {
   name: string
   createdAt: string | null
+  appendixFileNames?: string[]
+  assetFileNames?: string[]
 }
 
 type SystemSettingsState =
@@ -103,7 +130,6 @@ function useAutoDismissMessage(message: UiMessage | string | null, clearMessage:
 }
 
 const HARVESTER_COLLECT_PATH = getApiPath('harvester', '/collect')
-const HARVESTER_COLLECT_STATUS_PATH = getApiPath('harvester', '/collect/status')
 const HARVESTER_CLEANUP_PATH = getApiPath('harvester', '/assessment')
 const HARVESTER_ASSESSMENT_PATH = getApiPath('harvester', '/assessment')
 const HARVESTER_NAMESPACES_PATH = getApiPath('harvester', '/namespaces')
@@ -282,9 +308,16 @@ function normalizeAnalyzerReports(payload: unknown): AnalyzerReportFile[] {
     return Array.isArray(files) ? files : []
   })()
 
-  return filesSource
+  const files = filesSource
     .map((entry) => normalizeEntry(entry))
     .filter((entry): entry is AnalyzerReportFile => entry !== null)
+
+  return groupReportFiles(files).map((report) => ({
+    name: report.fileName,
+    createdAt: report.createdAt,
+    appendixFileNames: report.appendixFileNames,
+    assetFileNames: report.assetFileNames,
+  }))
 }
 
 async function fetchReportContent(fileName: string): Promise<string> {
@@ -401,6 +434,28 @@ const analysisMethodOptions: readonly AnalysisMethodOption[] = [
   { mode: 'generative', icon: <MagicIcon />, titleKey: 'analyzer.modeLlm', descriptionKey: 'analyzer.modeLlmDescription' },
 ]
 
+function getLlmProviderPresentation(provider: LlmProviderDisplay, t: (key: TranslationKey) => string): {
+  name: string
+  logo?: string
+} {
+  switch (provider) {
+    case 'openai':
+      return { name: t('settings.providerOpenAi'), logo: openaiLogo }
+    case 'gemini':
+      return { name: t('settings.providerGemini'), logo: geminiLogo }
+    case 'anthropic':
+      return { name: t('settings.providerAnthropic'), logo: anthropicLogo }
+    case 'xai':
+      return { name: t('settings.providerXai'), logo: xaiLogo }
+    case 'cursor':
+      return { name: 'Cursor', logo: cursorLogo }
+    case 'azure_openai':
+      return { name: 'Azure OpenAI', logo: azureLogo }
+    default:
+      return { name: t('analyzer.llmUnknownProvider') }
+  }
+}
+
 function App() {
   const { t, language, setLanguage, locale } = useI18n()
   const { colorScheme, setColorScheme } = useColorScheme()
@@ -440,6 +495,7 @@ function App() {
   const [hasCollectionStarted, setHasCollectionStarted] = useState(false)
   const [hasCollectionSucceeded, setHasCollectionSucceeded] = useState(false)
   const [collectionProgress, setCollectionProgress] = useState(0)
+  const [collectionNamespaceStatuses, setCollectionNamespaceStatuses] = useState<Record<string, NamespaceCollectionState> | null>(null)
   const [collectionCompletionMessage, setCollectionCompletionMessage] = useState<TranslationKey | null>(null)
   const [collectionStatusError, setCollectionStatusError] = useState<UiMessage | null>(null)
   const [isAnalyzerStatusPolling, setIsAnalyzerStatusPolling] = useState(false)
@@ -469,6 +525,10 @@ function App() {
     || isDownloadingAssessment
     || cleanupAssessmentResponse.pending
     || !hasAssessmentContent
+  const isAssessmentFilesDisabled = isAssessmentFilesAccessDisabled(
+    isCollectionInProgress,
+    collectResponse.pending,
+  )
   const collectionCompleted = hasCollectionSucceeded && !isCollectionInProgress && !collectResponse.error
   const analysisCompleted = hasAnalyzerStarted
     && !isAnalyzerInProgress
@@ -487,6 +547,7 @@ function App() {
     setCollectionCompletionMessage(null)
     setHasCollectionStarted(false)
     setCollectionProgress(0)
+    setCollectionNamespaceStatuses(null)
   })
   useAutoDismissMessage(analyzerCompletionMessage, () => setAnalyzerCompletionMessage(null))
 
@@ -517,6 +578,7 @@ function App() {
         setHasCollectionSucceeded(false)
         setCollectionCompletionMessage(null)
         setCollectionProgress(0)
+        setCollectionNamespaceStatuses({})
         setIsCollectionInProgress(true)
         setIsCollectionStatusPolling(true)
       } else if (errorKey === 'harvester.downloadNotFound' || errorKey === 'harvester.downloadEmpty') {
@@ -631,6 +693,7 @@ function App() {
   const handleSettingsChange = useCallback((settings: SystemSettings | null) => {
     setSystemSettingsState({ status: 'ready', settings })
     if (!settings) {
+      setIsLlmModelConfigured(false)
       return
     }
 
@@ -656,9 +719,9 @@ function App() {
         if (!settings) {
           setActiveMenu('configurations')
         }
-      } catch (error) {
+      } catch {
         if (active) {
-          setSystemSettingsState({ status: 'error', error: toUiMessage(error, 'settings.couldNotLoadDetail') })
+          setSystemSettingsState({ status: 'error', error: { key: 'settings.couldNotLoadDetail' } })
         }
       }
     })()
@@ -678,8 +741,8 @@ function App() {
 
     setIsSavingLanguage(true)
     try {
-      await updateSystemSettings({ language: nextLanguage })
-      setSystemSettingsState({ status: 'ready', settings: { ...systemSettings, language: nextLanguage } })
+      const updated = await updateSystemSettings({ language: nextLanguage })
+      setSystemSettingsState({ status: 'ready', settings: updated })
     } catch (error) {
       setLanguage(language)
       setLanguageSaveError(toUiMessage(error, 'common.unknownRequestError'))
@@ -774,17 +837,46 @@ function App() {
 
     async function pollCollectionStatus() {
       try {
-        const result = await executeRequest('GET', HARVESTER_COLLECT_STATUS_PATH)
-        const progress = normalizeCollectionProgress(result.payload)
+        const status = await fetchCollectionStatus()
 
         if (!isActive) {
           return
         }
 
-        setCollectionProgress(progress)
+        setCollectionProgress(status.progress)
         setCollectionStatusError(null)
+        setCollectionNamespaceStatuses((previous) => {
+          if (!status.namespaceStatuses) {
+            if (status.state === 'completed') {
+              return null
+            }
+            return Object.fromEntries(
+              Object.keys(previous ?? {}).map((namespace) => [namespace, 'unavailable' as const]),
+            )
+          }
+          const merged = mergeNamespaceCollectionStatuses(previous ?? {}, status.namespaceStatuses ?? [])
+          if (status.state === 'failed' || status.state === 'idle') {
+            return settleNamespaceCollectionStatuses(merged, 'failed')
+          }
+          if (status.state === 'completed') {
+            return settleNamespaceCollectionStatuses(merged, 'completed')
+          }
+          return merged
+        })
 
-        if (progress >= 100) {
+        if (status.state === 'failed' || status.state === 'idle') {
+          setIsCollectionStatusPolling(false)
+          setIsCollectionInProgress(false)
+          setHasCollectionStarted(false)
+          setHasCollectionSucceeded(false)
+          setCollectResponse({ pending: false, statusCode: null, payload: null,
+            error: { key: status.error ? getCollectionFailureKey(status.error.code) : 'harvester.collectionFailed' } })
+          setAssessmentTree([])
+          setAvailableAnalyzerNamespaces([])
+          return
+        }
+
+        if (status.state === 'completed') {
           setIsCollectionStatusPolling(false)
           setIsCollectionInProgress(false)
           setHasCollectionSucceeded(true)
@@ -797,12 +889,12 @@ function App() {
           void loadAnalyzerNamespaces()
           return
         }
-      } catch (error) {
+      } catch {
         if (!isActive) {
           return
         }
 
-        setCollectionStatusError(toUiMessage(error, 'harvester.couldNotRetrieveStatus'))
+        setCollectionStatusError({ key: 'harvester.couldNotRetrieveStatus' })
       }
 
       pollingTimeout = window.setTimeout(pollCollectionStatus, 2000)
@@ -819,6 +911,10 @@ function App() {
   }, [isCollectionStatusPolling])
 
   useEffect(() => {
+    if (isAssessmentFilesDisabled) {
+      return
+    }
+
     if (activeMenu !== 'harvester' && !isAssessmentFilesModalOpen) {
       return
     }
@@ -840,9 +936,17 @@ function App() {
           setAssessmentTreeError(null)
         }
       } catch (error) {
-        console.error('Error loading assessment tree:', error)
-
         if (isActive) {
+          if (isAssessmentCollectionRunning(error)) {
+            setAssessmentTreeError(null)
+            setHasCollectionStarted(true)
+            setHasCollectionSucceeded(false)
+            setCollectionNamespaceStatuses({})
+            setIsCollectionInProgress(true)
+            setIsCollectionStatusPolling(true)
+            return
+          }
+          console.error('Error loading assessment tree:', error)
           setAssessmentTree([])
           setAssessmentTreeError(
             error instanceof ApiRequestError && error.statusCode === 404
@@ -866,7 +970,7 @@ function App() {
         window.clearTimeout(pollingTimeout)
       }
     }
-  }, [activeMenu, isAssessmentFilesModalOpen])
+  }, [activeMenu, isAssessmentFilesModalOpen, isAssessmentFilesDisabled])
 
   useEffect(() => {
     if (!isPredictiveStatusPolling || !predictiveExecutionId) {
@@ -1000,6 +1104,9 @@ function App() {
     const requestBody = { namespaces: selectedNamespacesText }
 
     setCollectionProgress(0)
+    setCollectionNamespaceStatuses(Object.fromEntries(
+      selectedNamespaces.map((namespace) => [namespace, 'pending' as const]),
+    ))
     setCollectionStatusError(null)
     setCollectionCompletionMessage(null)
     setIsCollectionStatusPolling(false)
@@ -1013,7 +1120,7 @@ function App() {
     }))
 
     try {
-      const result = await executeRequest('POST', HARVESTER_COLLECT_PATH, requestBody)
+      const result = await executeRequest('POST', HARVESTER_COLLECT_PATH, requestBody, { timeoutMs: 30000 })
       setCollectResponse({
         pending: true,
         statusCode: result.statusCode,
@@ -1023,6 +1130,7 @@ function App() {
       setIsCollectionStatusPolling(true)
     } catch (error) {
       if (error instanceof ApiRequestError && error.statusCode === 409) {
+        setCollectionNamespaceStatuses({})
         setCollectResponse({
           pending: true,
           statusCode: error.statusCode,
@@ -1036,11 +1144,12 @@ function App() {
       setIsCollectionStatusPolling(false)
       setIsCollectionInProgress(false)
       setHasCollectionStarted(false)
+      setCollectionNamespaceStatuses(null)
       setCollectResponse({
         pending: false,
         statusCode: null,
         payload: null,
-        error: toUiMessage(error, 'common.unknownRequestError'),
+        error: { key: getCollectionErrorKey(error) ?? 'harvester.collectionFailed' },
       })
     }
   }
@@ -1063,6 +1172,7 @@ function App() {
       })
       setAssessmentTree([])
       setAssessmentDownloadError(null)
+      setCollectionNamespaceStatuses(null)
       void loadAnalyzerNamespaces()
     } catch (error) {
       setCleanupAssessmentResponse({
@@ -1315,7 +1425,11 @@ function App() {
                     <Button
                       variant="secondary"
                       icon={<FolderOpenIcon />}
+                      isDisabled={isAssessmentFilesDisabled}
                       onClick={() => {
+                        if (isAssessmentFilesDisabled) {
+                          return
+                        }
                         setAssessmentDownloadError(null)
                         setIsAssessmentFilesModalOpen(true)
                       }}
@@ -1342,6 +1456,7 @@ function App() {
                     isDisabled={isCollectionInProgress}
                     error={formatUiMessage(loadNamespacesError, t)}
                     collectedNamespaces={collectedNamespaces}
+                    collectionStatuses={collectionNamespaceStatuses}
                   />
                   {availableNamespaces.length > 0 && !isLoadingNamespaces && !isCollectionInProgress && selectedNamespaces.length === 0 ? (
                     <Alert isInline variant="info" title={t('harvester.noActiveCollection')}>
@@ -1353,7 +1468,7 @@ function App() {
                       <Alert isInline variant="info" title={formatUiMessage(collectResponse.error, t)} />
                     ) : null
                   ) : collectResponse.error ? (
-                    <Alert isInline variant="danger" title={t('harvester.collectFailed')}>
+                    <Alert isInline variant="danger" title={t(hasMessageKey(collectResponse.error, 'harvester.settingsUnavailable') ? 'harvester.collectFailed' : 'harvester.collectionFailed')}>
                       {formatUiMessage(collectResponse.error, t)}
                     </Alert>
                   ) : null}
@@ -1617,6 +1732,32 @@ function App() {
                                   {t('analyzer.openConfigurations')}
                                 </Button>
                               </Content>
+                            ) : option.mode === 'generative' && systemSettings?.llmModel?.trim() ? (
+                              (() => {
+                                const provider = getLlmProviderDisplay(systemSettings)
+                                const providerPresentation = getLlmProviderPresentation(provider, t)
+                                const model = systemSettings.llmModel.trim()
+                                return (
+                                  <Content
+                                    component="p"
+                                    className="analysis-method-provider"
+                                  >
+                                    <span className="analysis-method-provider-label">{t('analyzer.llmPoweredBy')}</span>
+                                    <span className="analysis-method-provider-brand">
+                                      {providerPresentation.logo ? (
+                                        <span
+                                          className="analysis-method-provider-logo"
+                                          aria-hidden="true"
+                                          style={{ maskImage: `url("${providerPresentation.logo}")` }}
+                                        />
+                                      ) : null}
+                                      <strong>{providerPresentation.name}</strong>
+                                    </span>
+                                    <span className="analysis-method-provider-separator" aria-hidden="true">·</span>
+                                    <span className="analysis-method-model">{model}</span>
+                                  </Content>
+                                )
+                              })()
                             ) : null}
                           </CardBody>
                         </Card>

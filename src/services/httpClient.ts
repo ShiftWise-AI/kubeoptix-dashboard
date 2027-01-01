@@ -18,10 +18,12 @@ export class ApiRequestError extends Error {
 export type ApiResult = {
   statusCode: number
   payload: unknown
+  headers: Headers
 }
 
 export type RequestOptions = {
   timeoutMs?: number
+  headers?: Record<string, string>
 }
 
 export async function executeRequest(
@@ -44,6 +46,7 @@ export async function executeRequest(
       headers: {
         Accept: 'application/json',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...options?.headers,
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: controller?.signal,
@@ -89,5 +92,5 @@ export async function executeRequest(
     )
   }
 
-  return { statusCode: response.status, payload }
+  return { statusCode: response.status, payload, headers: response.headers }
 }

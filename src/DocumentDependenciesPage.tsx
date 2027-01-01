@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ActionGroup,
   Alert,
   Button,
   Card,
@@ -17,13 +16,13 @@ import {
   DataListItem,
   DataListItemCells,
   DataListItemRow,
+  Divider,
   EmptyState,
   EmptyStateBody,
   Flex,
   FlexItem,
   Form,
   FormGroup,
-  FormHelperText,
   Grid,
   GridItem,
   HelperText,
@@ -48,24 +47,42 @@ import {
 } from '@patternfly/react-core'
 import { CheckCircleIcon, DownloadIcon, EyeIcon, FileAltIcon, FileInvoiceIcon, FilePdfIcon, PencilAltIcon, PlusIcon, SyncAltIcon, TrashIcon, UserIcon, UsersIcon } from '@patternfly/react-icons'
 import MarkdownViewer from './MarkdownViewer'
-import ReportMarkdownEditor from './ReportMarkdownEditor'
 import { SkeletonList } from './components/ListStates'
 import {
+  archiveDocumentById,
+  compareDocumentVersions,
+  createIdempotencyKey,
   createPerson,
   deleteDocument,
   deletePerson,
+  discardDocumentDraft,
   fetchAllDocumentBaseNames,
   fetchDocumentDependencies,
+  fetchDocumentVersion,
+  fetchDocumentVersions,
   fetchExistingDocument,
   fetchReportPdf,
-  saveDocument,
+  fetchStoredReportPdf,
+  fetchVersionManifest,
+  fetchVersionArchive,
+  fetchVersionReportContent,
+  formatDocumentVersion,
+  publishDocumentVersion,
+  resolveVersionMarkdownContent,
+  restoreDocumentVersion,
+  saveDocumentDraft,
+  type DocumentVersion,
+  type DocumentVersionComparison,
+  type DocumentVersionManifest,
   type Person,
 } from './services/documentVersionService'
 import { useI18n } from './i18n'
 import { useDateTimeFormatter } from './i18n/useDateTimeFormatter'
 import { formatUiMessage, LocalizedError, toUiMessage, type UiMessage } from './utils/uiMessage'
 import { paginateReports, REPORTS_PER_PAGE } from './reportPagination'
-import { fetchReportsZip, ReportsDownloadError } from './services/coreAiService'
+import { fetchReportZip, fetchReportsZip, ReportsDownloadError } from './services/coreAiService'
+import { stripReportExtension } from './reportGrouping'
+import ReportMarkdownEditor from './ReportMarkdownEditor'
 
 type DialogKind = 'author' | 'customer' | null
 type ReportViewMode = 'edit' | 'preview'
@@ -78,6 +95,8 @@ interface DocumentNotice {
 export interface DocumentReport {
   name: string
   createdAt: string | null
+  appendixFileNames?: string[]
+  assetFileNames?: string[]
 }
 
 interface DocumentDependenciesPageProps {
@@ -106,15 +125,20 @@ interface DependencyCardModel {
 type ReportDocumentStatus = {
   isVersioned: boolean
   versionNumber: number
+  documentId: string | null
+  currentVersionId: string | null
+  completeness: 'complete' | 'incomplete' | 'conflicting'
+  hasDraft: boolean
+  provenance: 'created' | 'restored' | 'legacy'
+  provenanceDetail: string | null
+  etag: string | null
 }
 
 type SavedDocumentForExport = {
   fileName: string
-  customer: string
-  description: string
-  version: number
-  author: string
-  projectManager: string
+  documentId: string
+  versionId: string
+  versionLabel: string
 }
 
 // Snapshot of the last saved state for the selected report's document, used to detect edits.
@@ -163,11 +187,8 @@ function DocumentDependenciesPage({
   const [description, setDescription] = useState('')
   const [projectManager, setProjectManager] = useState('')
   const [costumer, setCostumer] = useState('')
-  // Author and Costumers list are multi-valued: the API only stores one authorId/costumersListId
-  // per document row, so one document row is created per selected author x customer combination.
   const [authorIds, setAuthorIds] = useState<string[]>([])
   const [costumersListIds, setCostumersListIds] = useState<string[]>([])
-  const [documentName, setDocumentName] = useState('')
   const [selectedReportName, setSelectedReportName] = useState('')
   const [markdownContent, setMarkdownContent] = useState('')
   const [isLoadingMarkdown, setIsLoadingMarkdown] = useState(false)
@@ -193,6 +214,24 @@ function DocumentDependenciesPage({
   const [reportPage, setReportPage] = useState(1)
   const [reportSearch, setReportSearch] = useState('')
   const [isDownloadingReports, setIsDownloadingReports] = useState(false)
+  const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null)
+  const [activeDocumentEtag, setActiveDocumentEtag] = useState<string | null>(null)
+  const [activeDraftEtag, setActiveDraftEtag] = useState<string | null>(null)
+  const [currentVersionId, setCurrentVersionId] = useState<string | null>(null)
+  const [viewedVersionId, setViewedVersionId] = useState<string | null>(null)
+  const [viewedHistoricalVersion, setViewedHistoricalVersion] = useState<DocumentVersion | null>(null)
+  const [viewedManifest, setViewedManifest] = useState<DocumentVersionManifest | null>(null)
+  const [documentVersions, setDocumentVersions] = useState<DocumentVersion[]>([])
+  const [isLoadingVersions, setIsLoadingVersions] = useState(false)
+  const [versionError, setVersionError] = useState<UiMessage | null>(null)
+  const [versionComparison, setVersionComparison] = useState<DocumentVersionComparison | null>(null)
+  const [isComparingVersion, setIsComparingVersion] = useState(false)
+  const [restoreTargetVersion, setRestoreTargetVersion] = useState<DocumentVersion | null>(null)
+  const [isRestoringVersion, setIsRestoringVersion] = useState(false)
+  const [restoreIdempotencyKey, setRestoreIdempotencyKey] = useState<string | null>(null)
+  const [publishIdempotencyKey, setPublishIdempotencyKey] = useState<string | null>(null)
+  const [isPublishingDocument, setIsPublishingDocument] = useState(false)
+  const [isDiscardingDraft, setIsDiscardingDraft] = useState(false)
   const [reportsDownloadNotice, setReportsDownloadNotice] = useState<{
     variant: 'warning' | 'info' | 'danger'
     message: UiMessage
@@ -253,7 +292,13 @@ function DocumentDependenciesPage({
       reportsByName.set(name, { name, createdAt: null })
     }
     for (const report of reports) {
-      reportsByName.set(report.name, { name: report.name, createdAt: report.createdAt ?? reportsByName.get(report.name)?.createdAt ?? null })
+      const reportName = `${stripReportExtension(report.name)}.md`
+      reportsByName.set(reportName, {
+        name: reportName,
+        createdAt: report.createdAt ?? reportsByName.get(reportName)?.createdAt ?? null,
+        appendixFileNames: report.appendixFileNames,
+        assetFileNames: report.assetFileNames,
+      })
     }
     return Array.from(reportsByName.values()).sort((left, right) => left.name.localeCompare(right.name))
   }, [dbReportBaseNames, reports])
@@ -306,11 +351,28 @@ function DocumentDependenciesPage({
         try {
           const existingDocument = await fetchExistingDocument(documentName)
           return [report.name, {
-            isVersioned: existingDocument !== null,
+            isVersioned: Boolean(existingDocument?.currentVersionId) || existingDocument?.legacy === true,
             versionNumber: existingDocument?.versionNumber ?? 0,
+            documentId: existingDocument?.documentId ?? null,
+            currentVersionId: existingDocument?.currentVersionId ?? null,
+            completeness: existingDocument?.completeness ?? 'complete',
+            hasDraft: Boolean(existingDocument?.draft),
+            provenance: existingDocument?.provenance ?? 'created',
+            provenanceDetail: existingDocument?.provenanceDetail ?? null,
+            etag: existingDocument?.etag ?? null,
           }] as const
         } catch {
-          return [report.name, { isVersioned: false, versionNumber: 0 }] as const
+          return [report.name, {
+            isVersioned: false,
+            versionNumber: 0,
+            documentId: null,
+            currentVersionId: null,
+            completeness: 'complete',
+            hasDraft: false,
+            provenance: 'created',
+            provenanceDetail: null,
+            etag: null,
+          }] as const
         }
       }))
 
@@ -388,10 +450,11 @@ function DocumentDependenciesPage({
       // Keep the source report file in sync with the edited markdown before versioning it.
       await saveReportContent(selectedReportName, markdownContent)
 
-      // One document row is created/updated per selected author x customer combo (all sharing
-      // the base documentName + the same new version number).
-      const nextVersion = await saveDocument({
-        documentName,
+      const selectedReport = reports.find((report) => (
+        `${stripReportExtension(report.name)}.md` === selectedReportName
+      ))
+      const { document, draft } = await saveDocumentDraft({
+        documentName: selectedReportName.replace(/\.(md|markdown)$/i, ''),
         title: title.trim(),
         description: description.trim(),
         projectManager: projectManager.trim(),
@@ -399,19 +462,14 @@ function DocumentDependenciesPage({
         authorIds,
         costumersListIds,
         markdownContent,
+        appendixFileNames: selectedReport?.appendixFileNames,
+        assetFileNames: selectedReport?.assetFileNames,
       })
-      const selectedAuthorNames = authors
-        .filter((author) => authorIds.includes(author.id))
-        .map((author) => author.name)
-        .join(', ')
-      setSavedDocumentForExport({
-        fileName: selectedReportName,
-        customer: costumer.trim(),
-        description: description.trim(),
-        version: nextVersion,
-        author: selectedAuthorNames,
-        projectManager: projectManager.trim(),
-      })
+      setActiveDocumentId(document.id)
+      setActiveDocumentEtag(document.etag)
+      setActiveDraftEtag(draft.etag)
+      setCurrentVersionId(document.currentVersionId)
+      setPublishIdempotencyKey(null)
       // The just-saved state becomes the new baseline, so Save disables again until the next edit.
       setBaseline({
         title: title.trim(),
@@ -422,20 +480,23 @@ function DocumentDependenciesPage({
         costumersListIds,
         markdownContent,
       })
-      setDocumentNotice({ variant: 'success', message: { key: 'reports.versionSaved', params: { version: nextVersion.toFixed(1) } } })
-      // Flip the report's list indicator from "draft" to "versioned" immediately.
+      setDocumentNotice({ variant: 'success', message: { key: 'reports.draftSaved' } })
       setDocumentStatusByReport((previous) => {
         const next = new Map(previous)
-        next.set(selectedReportName, { isVersioned: true, versionNumber: nextVersion })
+        const previousStatus = next.get(selectedReportName)
+        next.set(selectedReportName, {
+          isVersioned: previousStatus?.isVersioned ?? false,
+          versionNumber: previousStatus?.versionNumber ?? 0,
+          documentId: document.id,
+          currentVersionId: document.currentVersionId,
+          completeness: previousStatus?.completeness ?? 'complete',
+          hasDraft: true,
+          provenance: previousStatus?.provenance ?? 'created',
+          provenanceDetail: previousStatus?.provenanceDetail ?? null,
+          etag: document.etag,
+        })
         return next
       })
-      // Once the content is versioned in the database, the raw file on disk is no longer needed.
-      try {
-        await deleteReportContent(selectedReportName)
-      } catch (deleteError) {
-        // Non-fatal: the document is already versioned even if the disk copy could not be removed.
-        console.warn('Could not delete report file from disk after versioning:', deleteError)
-      }
       await loadDbReportBaseNames()
       onRefreshReports()
     } catch (saveError) {
@@ -445,8 +506,65 @@ function DocumentDependenciesPage({
     }
   }
 
-  // The report file may already be gone from disk after versioning, so the current markdown
-  // content (from the DB / editor state) is submitted directly; the file name is the only key.
+  async function publishDocument() {
+    if (!activeDocumentId) {
+      return
+    }
+    setIsPublishingDocument(true)
+    setDocumentNotice(null)
+    const idempotencyKey = publishIdempotencyKey ?? createIdempotencyKey()
+    setPublishIdempotencyKey(idempotencyKey)
+    try {
+      const version = await publishDocumentVersion(
+        activeDocumentId,
+        currentVersionId,
+        idempotencyKey,
+        activeDocumentEtag,
+      )
+      setPublishIdempotencyKey(null)
+      setActiveDraftEtag(null)
+      setActiveDocumentEtag(version.etag ?? activeDocumentEtag)
+      setCurrentVersionId(version.id)
+      setViewedVersionId(version.id)
+      setDocumentVersions((previous) => [
+        version,
+        ...previous.filter((item) => item.id !== version.id),
+      ])
+      setSavedDocumentForExport({
+        fileName: selectedReportName,
+        documentId: activeDocumentId,
+        versionId: version.id,
+        versionLabel: version.label,
+      })
+      setDocumentNotice({
+        variant: 'success',
+        message: { key: 'reports.versionPublished', params: { version: version.label } },
+      })
+      setDocumentStatusByReport((previous) => {
+        const next = new Map(previous)
+        next.set(selectedReportName, {
+          isVersioned: true,
+          versionNumber: version.sequence,
+          documentId: activeDocumentId,
+          currentVersionId: version.id,
+          completeness: version.completeness,
+          hasDraft: false,
+          provenance: version.provenance,
+          provenanceDetail: version.provenanceDetail,
+          etag: version.etag ?? activeDocumentEtag,
+        })
+        return next
+      })
+    } catch (publishError) {
+      setDocumentNotice({
+        variant: 'danger',
+        message: toUiMessage(publishError, 'reports.couldNotPublishVersion'),
+      })
+    } finally {
+      setIsPublishingDocument(false)
+    }
+  }
+
   async function exportSavedDocumentPdf() {
     if (!savedDocumentForExport) {
       return
@@ -455,11 +573,7 @@ function DocumentDependenciesPage({
     setIsExportingPdf(true)
     setPdfExportError(null)
     try {
-      const pdfBlob = await fetchReportPdf(
-        savedDocumentForExport.fileName,
-        markdownContent,
-        savedDocumentForExport.version,
-      )
+      const pdfBlob = await fetchStoredReportPdf(savedDocumentForExport.fileName)
       const downloadUrl = URL.createObjectURL(pdfBlob)
       const downloadLink = document.createElement('a')
       downloadLink.href = downloadUrl
@@ -475,20 +589,244 @@ function DocumentDependenciesPage({
     }
   }
 
-  function downloadMarkdown() {
+  async function downloadSelectedReport() {
     if (!selectedReportName) {
       return
     }
 
-    const markdownBlob = new Blob([markdownContent], { type: 'text/markdown;charset=utf-8' })
-    const downloadUrl = URL.createObjectURL(markdownBlob)
-    const downloadLink = document.createElement('a')
-    downloadLink.href = downloadUrl
-    downloadLink.download = selectedReportName
-    document.body.appendChild(downloadLink)
-    downloadLink.click()
-    downloadLink.remove()
-    URL.revokeObjectURL(downloadUrl)
+    try {
+      const blob = activeDocumentId && currentVersionId
+        ? await fetchVersionArchive(activeDocumentId, currentVersionId)
+        : await fetchReportZip(selectedReportName)
+      const downloadUrl = URL.createObjectURL(blob)
+      const downloadLink = document.createElement('a')
+      downloadLink.href = downloadUrl
+      downloadLink.download = `${stripReportExtension(selectedReportName)}.zip`
+      document.body.appendChild(downloadLink)
+      downloadLink.click()
+      downloadLink.remove()
+      URL.revokeObjectURL(downloadUrl)
+    } catch (downloadError) {
+      const reason = downloadError instanceof ReportsDownloadError ? downloadError.reason : 'other'
+      setReportsDownloadNotice({
+        variant: reason === 'inProgress' ? 'warning' : reason === 'noReports' ? 'info' : 'danger',
+        message: {
+          key: reason === 'inProgress'
+            ? 'reports.downloadInProgress'
+            : reason === 'noReports'
+              ? 'reports.downloadNoReports'
+              : 'reports.downloadError',
+        },
+      })
+    }
+  }
+
+  async function viewHistoricalVersion(version: DocumentVersion) {
+    if (!activeDocumentId) {
+      return
+    }
+    setVersionError(null)
+    try {
+      const [loadedResult, manifestResult] = await Promise.allSettled([
+        fetchDocumentVersion(activeDocumentId, version.id),
+        fetchVersionManifest(activeDocumentId, version.id),
+      ])
+      const loaded = loadedResult.status === 'fulfilled' ? loadedResult.value : version
+      const manifest = manifestResult.status === 'fulfilled' ? manifestResult.value : null
+      let historicalMarkdown = resolveVersionMarkdownContent(loaded, manifest)
+      const reportComponent = loaded.components.find((component) => component.kind === 'report')
+        ?? manifest?.components.find((component) => component.kind === 'report')
+      if (!historicalMarkdown) {
+        historicalMarkdown = await fetchVersionReportContent(
+          activeDocumentId,
+          version.id,
+          reportComponent,
+        )
+      }
+      if (!historicalMarkdown) {
+        throw new LocalizedError('reports.versionContentUnavailable')
+      }
+      setViewedVersionId(loaded.id)
+      setViewedHistoricalVersion({ ...loaded, markdownContent: historicalMarkdown })
+      setViewedManifest(manifest)
+      setIsPreviewOpen(true)
+    } catch (historyError) {
+      setVersionError(toUiMessage(historyError, 'reports.couldNotLoadVersion'))
+    }
+  }
+
+  async function compareWithCurrent(version: DocumentVersion) {
+    if (!activeDocumentId || !currentVersionId || version.id === currentVersionId) {
+      return
+    }
+    setIsComparingVersion(true)
+    setVersionError(null)
+    try {
+      setVersionComparison(await compareDocumentVersions(
+        activeDocumentId,
+        version.id,
+        currentVersionId,
+      ))
+    } catch (comparisonError) {
+      setVersionError(toUiMessage(comparisonError, 'reports.couldNotCompareVersions'))
+    } finally {
+      setIsComparingVersion(false)
+    }
+  }
+
+  async function downloadHistoricalVersion(version: DocumentVersion, format: 'zip' | 'pdf') {
+    if (!activeDocumentId) {
+      return
+    }
+    setVersionError(null)
+    try {
+      const blob = format === 'zip'
+        ? await fetchVersionArchive(activeDocumentId, version.id)
+        : await fetchReportPdf(activeDocumentId, version.id)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const baseName = stripReportExtension(selectedReportName)
+      link.href = url
+      link.download = `${baseName}-v${version.label}.${format}`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (downloadError) {
+      setVersionError(toUiMessage(downloadError, 'reports.couldNotExportVersion'))
+    }
+  }
+
+  async function requestVersionRestore(version: DocumentVersion) {
+    setRestoreIdempotencyKey(null)
+    setRestoreTargetVersion(version)
+    if (activeDocumentId && currentVersionId) {
+      await compareWithCurrent(version)
+    }
+  }
+
+  async function confirmVersionRestore() {
+    if (!activeDocumentId || !restoreTargetVersion || restoreTargetVersion.completeness !== 'complete') {
+      return
+    }
+    setIsRestoringVersion(true)
+    setVersionError(null)
+    const idempotencyKey = restoreIdempotencyKey ?? createIdempotencyKey()
+    setRestoreIdempotencyKey(idempotencyKey)
+    try {
+      const restored = await restoreDocumentVersion(
+        activeDocumentId,
+        restoreTargetVersion.id,
+        currentVersionId,
+        idempotencyKey,
+        isDirty || selectedDocumentStatus?.hasDraft === true,
+        activeDocumentEtag,
+      )
+      setCurrentVersionId(restored.id)
+      setViewedVersionId(restored.id)
+      setActiveDraftEtag(null)
+      setActiveDocumentEtag(restored.etag ?? activeDocumentEtag)
+      setSavedDocumentForExport({
+        fileName: selectedReportName,
+        documentId: activeDocumentId,
+        versionId: restored.id,
+        versionLabel: restored.label,
+      })
+      setTitle(restored.title)
+      setDescription(restored.description)
+      setProjectManager(restored.projectManager)
+      setCostumer(restored.costumer)
+      setAuthorIds(restored.authorIds)
+      setCostumersListIds(restored.costumersListIds)
+      setMarkdownContent(restored.markdownContent)
+      setBaseline({
+        title: restored.title,
+        description: restored.description,
+        projectManager: restored.projectManager,
+        costumer: restored.costumer,
+        authorIds: restored.authorIds,
+        costumersListIds: restored.costumersListIds,
+        markdownContent: restored.markdownContent,
+      })
+      setDocumentStatusByReport((previous) => {
+        const next = new Map(previous)
+        next.set(selectedReportName, {
+          isVersioned: true,
+          versionNumber: restored.sequence,
+          documentId: activeDocumentId,
+          currentVersionId: restored.id,
+          completeness: restored.completeness,
+          hasDraft: false,
+          provenance: restored.provenance,
+          provenanceDetail: restored.provenanceDetail,
+          etag: restored.etag ?? activeDocumentEtag,
+        })
+        return next
+      })
+      setDocumentVersions((previous) => [
+        restored,
+        ...previous.filter((item) => item.id !== restored.id),
+      ])
+      setRestoreTargetVersion(null)
+      setRestoreIdempotencyKey(null)
+      setVersionComparison(null)
+      setDocumentNotice({
+        variant: 'success',
+        message: { key: 'reports.versionRestored', params: { version: restored.label } },
+      })
+    } catch (restoreError) {
+      setVersionError(toUiMessage(restoreError, 'reports.couldNotRestoreVersion'))
+    } finally {
+      setIsRestoringVersion(false)
+    }
+  }
+
+  async function discardDraft() {
+    if (!activeDocumentId) {
+      return
+    }
+    setIsDiscardingDraft(true)
+    setDocumentNotice(null)
+    try {
+      await discardDocumentDraft(activeDocumentId, activeDraftEtag)
+      setActiveDraftEtag(null)
+      setPublishIdempotencyKey(null)
+      setDocumentStatusByReport((previous) => {
+        const next = new Map(previous)
+        const status = next.get(selectedReportName)
+        if (status) {
+          next.set(selectedReportName, { ...status, hasDraft: false })
+        }
+        return next
+      })
+      const current = documentVersions.find((version) => version.id === currentVersionId)
+      if (current) {
+        setTitle(current.title)
+        setDescription(current.description)
+        setProjectManager(current.projectManager)
+        setCostumer(current.costumer)
+        setAuthorIds(current.authorIds)
+        setCostumersListIds(current.costumersListIds)
+        setMarkdownContent(current.markdownContent)
+        setBaseline({
+          title: current.title,
+          description: current.description,
+          projectManager: current.projectManager,
+          costumer: current.costumer,
+          authorIds: current.authorIds,
+          costumersListIds: current.costumersListIds,
+          markdownContent: current.markdownContent,
+        })
+      }
+      setDocumentNotice({ variant: 'success', message: { key: 'reports.draftDiscarded' } })
+    } catch (discardError) {
+      setDocumentNotice({
+        variant: 'danger',
+        message: toUiMessage(discardError, 'reports.couldNotDiscardDraft'),
+      })
+    } finally {
+      setIsDiscardingDraft(false)
+    }
   }
 
   function requestDeleteReport(reportName: string) {
@@ -505,9 +843,12 @@ function DocumentDependenciesPage({
     setIsDeletingReport(true)
     setDeleteReportError(null)
     try {
-      // Both APIs are always triggered: removing the DB document (no-op if never versioned)
-      // and removing the raw file from disk.
-      await deleteDocument(reportName.replace(/\.md$/i, ''))
+      const status = documentStatusByReport.get(reportName)
+      if (status?.documentId && status.currentVersionId) {
+        await archiveDocumentById(status.documentId, status.etag)
+      } else if (status?.isVersioned) {
+        await deleteDocument(reportName.replace(/\.md$/i, ''))
+      }
       await deleteReportContent(reportName)
 
       setDocumentStatusByReport((previous) => {
@@ -555,11 +896,23 @@ function DocumentDependenciesPage({
     setPdfExportError(null)
     setDocumentNotice(null)
     setBaseline(null)
+    setActiveDocumentId(null)
+    setActiveDocumentEtag(null)
+    setActiveDraftEtag(null)
+    setCurrentVersionId(null)
+    setViewedVersionId(null)
+    setViewedHistoricalVersion(null)
+    setViewedManifest(null)
+    setDocumentVersions([])
+    setVersionError(null)
+    setVersionComparison(null)
+    setRestoreTargetVersion(null)
+    setRestoreIdempotencyKey(null)
+    setPublishIdempotencyKey(null)
     setIsPreviewOpen(false)
     setViewMode('edit')
 
     if (!reportName) {
-      setDocumentName('')
       setTitle('')
       setDescription('')
       setProjectManager('')
@@ -572,7 +925,6 @@ function DocumentDependenciesPage({
     // The report file name (without extension) is the document's unique identity
     // (documentName, PK/UK) and is also used as the default title.
     const derivedDocumentName = reportName.replace(/\.md$/i, '')
-    setDocumentName(derivedDocumentName)
     setTitle(derivedDocumentName)
     setDescription('')
     setIsLoadingMarkdown(true)
@@ -591,6 +943,11 @@ function DocumentDependenciesPage({
       }
 
       if (existingDocument) {
+        setActiveDocumentId(existingDocument.documentId)
+        setActiveDocumentEtag(existingDocument.etag)
+        setActiveDraftEtag(existingDocument.draft?.etag ?? null)
+        setCurrentVersionId(existingDocument.currentVersionId)
+        setViewedVersionId(existingDocument.currentVersionId)
         setTitle(existingDocument.title || derivedDocumentName)
         setDescription(existingDocument.description)
         setProjectManager(existingDocument.projectManager)
@@ -609,17 +966,32 @@ function DocumentDependenciesPage({
           markdownContent: loadedMarkdown,
         })
         // Already-saved documents can be exported right away, without requiring a fresh save.
-        setSavedDocumentForExport({
-          fileName: reportName,
-          customer: existingDocument.costumer,
-          description: existingDocument.description || existingDocument.title || derivedDocumentName,
-          version: existingDocument.versionNumber,
-          author: authors
-            .filter((author) => existingDocument.authorIds.includes(author.id))
-            .map((author) => author.name)
-            .join(', '),
-          projectManager: existingDocument.projectManager,
-        })
+        if (existingDocument.currentVersionId && !existingDocument.legacy) {
+          setSavedDocumentForExport({
+            fileName: reportName,
+            documentId: existingDocument.documentId,
+            versionId: existingDocument.currentVersionId,
+            versionLabel: formatDocumentVersion(existingDocument.versionNumber),
+          })
+          setIsLoadingVersions(true)
+          void fetchDocumentVersions(existingDocument.documentId)
+            .then((versions) => {
+              if (loadSequence === reportLoadSequence.current) {
+                setDocumentVersions(versions)
+                setVersionError(null)
+              }
+            })
+            .catch((historyError: unknown) => {
+              if (loadSequence === reportLoadSequence.current) {
+                setVersionError(toUiMessage(historyError, 'reports.couldNotLoadVersions'))
+              }
+            })
+            .finally(() => {
+              if (loadSequence === reportLoadSequence.current) {
+                setIsLoadingVersions(false)
+              }
+            })
+        }
       } else if (content === null) {
         throw new LocalizedError('reports.couldNotLoadContent')
       } else {
@@ -716,9 +1088,17 @@ function DocumentDependenciesPage({
     const status = documentStatusByReport.get(reportName)
     if (status?.isVersioned) {
       return (
-        <Label isCompact color="green" icon={<CheckCircleIcon />}>
-          {t('reports.versioned', { version: status.versionNumber.toFixed(1) })}
-        </Label>
+        <Flex spaceItems={{ default: 'spaceItemsXs' }} flexWrap={{ default: 'wrap' }}>
+          <Label isCompact color="green" icon={<CheckCircleIcon />}>
+            {t('reports.versioned', { version: formatDocumentVersion(status.versionNumber) })}
+          </Label>
+          {status.hasDraft ? <Label isCompact color="yellow">{t('reports.pendingDraft')}</Label> : null}
+          {status.completeness !== 'complete'
+            ? <Label isCompact color="orange">{t(status.completeness === 'incomplete'
+              ? 'reports.incompleteVersion'
+              : 'reports.conflictingVersion')}</Label>
+            : null}
+        </Flex>
       )
     }
     return (
@@ -837,7 +1217,7 @@ function DocumentDependenciesPage({
                         >
                           <FileAltIcon className="section-title-icon" aria-hidden="true" />
                           <span id={labelId} className="reports-data-list__name">
-                            <Truncate content={report.name} />
+                            <Truncate content={stripReportExtension(report.name)} />
                           </span>
                         </Flex>
                         <Flex spaceItems={{ default: 'spaceItemsSm' }} alignItems={{ default: 'alignItemsCenter' }}>
@@ -859,12 +1239,18 @@ function DocumentDependenciesPage({
                 <DataListAction
                   id={`report-item-${index}-actions`}
                   aria-labelledby={`report-item-${index}-actions ${labelId}`}
-                  aria-label={t('reports.deleteReport')}
+                  aria-label={t(documentStatusByReport.get(report.name)?.currentVersionId
+                    ? 'reports.archiveReport'
+                    : 'reports.deleteReport')}
                 >
-                  <Tooltip content={t('reports.deleteReport')}>
+                  <Tooltip content={t(documentStatusByReport.get(report.name)?.currentVersionId
+                    ? 'reports.archiveReport'
+                    : 'reports.deleteReport')}>
                     <Button
                       variant="plain"
-                      aria-label={`${t('reports.deleteReport')} ${report.name}`}
+                      aria-label={`${t(documentStatusByReport.get(report.name)?.currentVersionId
+                        ? 'reports.archiveReport'
+                        : 'reports.deleteReport')} ${report.name}`}
                       icon={<TrashIcon />}
                       onClick={(event) => { event.stopPropagation(); requestDeleteReport(report.name) }}
                     />
@@ -876,6 +1262,109 @@ function DocumentDependenciesPage({
         })}
       </DataList>
     )
+  }
+
+  function renderVersionHistory() {
+    if (!activeDocumentId || !currentVersionId) {
+      return null
+    }
+    if (isLoadingVersions) {
+      return <SkeletonList label={t('reports.loadingVersions')} rows={3} />
+    }
+
+    return (
+      <section className="report-version-history" aria-labelledby="report-version-history-title">
+        <Divider />
+        <Flex justifyContent={{ default: 'justifyContentSpaceBetween' }} alignItems={{ default: 'alignItemsCenter' }}>
+          <Title headingLevel="h3" size="md" id="report-version-history-title">
+            {t('reports.versionHistory')}
+          </Title>
+          {selectedDocumentStatus?.hasDraft ? <Label color="yellow">{t('reports.pendingDraft')}</Label> : null}
+        </Flex>
+        {documentVersions.length === 0 ? (
+          <EmptyState variant="xs" headingLevel="h4" titleText={t('reports.noVersions')} />
+        ) : (
+          <DataList isCompact aria-label={t('reports.versionHistory')}>
+            {documentVersions.map((version) => (
+              <DataListItem key={version.id} id={version.id}>
+                <DataListItemRow>
+                  <DataListItemCells
+                    dataListCells={[
+                      <DataListCell key="version">
+                        <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsXs' }}>
+                          <Flex spaceItems={{ default: 'spaceItemsSm' }} flexWrap={{ default: 'wrap' }}>
+                            <strong>{t('reports.versionLabel', { version: version.label })}</strong>
+                            {version.id === currentVersionId
+                              ? <Label isCompact color="green">{t('reports.currentVersion')}</Label>
+                              : null}
+                            {version.id === viewedVersionId
+                              ? <Label isCompact color="blue">{t('reports.viewedVersion')}</Label>
+                              : null}
+                            {version.restoredFromVersionId
+                              ? <Label isCompact color="purple">{t('reports.restoredVersion')}</Label>
+                              : null}
+                            {version.completeness !== 'complete'
+                              ? <Label isCompact color="orange">{t(version.completeness === 'incomplete'
+                                ? 'reports.incompleteVersion'
+                                : 'reports.conflictingVersion')}</Label>
+                              : null}
+                          </Flex>
+                          {version.createdAt
+                            ? <Content component="small">{formatDateTime(version.createdAt)}</Content>
+                            : null}
+                          {version.provenance === 'legacy'
+                            ? <Alert isInline variant="warning" title={t('reports.legacyVersionLimitations')}>
+                              {version.provenanceDetail || t('reports.legacyVersionProvenance')}
+                            </Alert>
+                            : null}
+                        </Flex>
+                      </DataListCell>,
+                      <DataListCell key="actions">
+                        <Flex spaceItems={{ default: 'spaceItemsXs' }} flexWrap={{ default: 'wrap' }}>
+                          <Button size="sm" variant="secondary" onClick={() => void viewHistoricalVersion(version)}>
+                            {t('reports.viewVersion')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={version.id === currentVersionId || isComparingVersion}
+                            onClick={() => void compareWithCurrent(version)}
+                          >
+                            {t('reports.compareVersion')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={version.id === currentVersionId || version.completeness !== 'complete'}
+                            onClick={() => void requestVersionRestore(version)}
+                          >
+                            {t('reports.restoreVersion')}
+                          </Button>
+                          <Button size="sm" variant="plain" icon={<DownloadIcon />}
+                            aria-label={t('reports.downloadVersionZip', { version: version.label })}
+                            isDisabled={version.completeness !== 'complete'}
+                            onClick={() => void downloadHistoricalVersion(version, 'zip')} />
+                          <Button size="sm" variant="plain" icon={<FilePdfIcon />}
+                            aria-label={t('reports.downloadVersionPdf', { version: version.label })}
+                            isDisabled={version.completeness !== 'complete'}
+                            onClick={() => void downloadHistoricalVersion(version, 'pdf')} />
+                        </Flex>
+                      </DataListCell>,
+                    ]}
+                  />
+                </DataListItemRow>
+              </DataListItem>
+            ))}
+          </DataList>
+        )}
+      </section>
+    )
+  }
+
+  function closePreview() {
+    setIsPreviewOpen(false)
+    setViewedHistoricalVersion(null)
+    setViewedManifest(null)
   }
 
   return <PageSection>
@@ -1011,7 +1500,7 @@ function DocumentDependenciesPage({
                       type="button"
                       variant="secondary"
                       icon={<DownloadIcon />}
-                      onClick={downloadMarkdown}
+                      onClick={() => void downloadSelectedReport()}
                       isDisabled={!isEditorReady}
                     >
                       {t('reports.download')}
@@ -1027,7 +1516,7 @@ function DocumentDependenciesPage({
                 className="report-detail-card__title"
               >
                 <CardTitle>
-                  <Title headingLevel="h2" size="lg"><Truncate content={selectedReportName} /></Title>
+                  <Title headingLevel="h2" size="lg"><Truncate content={stripReportExtension(selectedReportName)} /></Title>
                 </CardTitle>
                 <FlexItem>{renderStatusLabel(selectedReportName)}</FlexItem>
               </Flex>
@@ -1047,14 +1536,22 @@ function DocumentDependenciesPage({
               <>
                 <Alert isInline variant="info" title={t('reports.versionHelp')}>
                   {selectedDocumentStatus?.isVersioned
-                    ? t('reports.documentExists', { version: selectedDocumentStatus.versionNumber.toFixed(1) })
+                    ? t('reports.documentExists', { version: formatDocumentVersion(selectedDocumentStatus.versionNumber) })
                     : null}
                 </Alert>
+                {selectedDocumentStatus?.provenance === 'legacy' ? (
+                  <Alert isInline variant="warning" title={t('reports.legacyVersionLimitations')}>
+                    {selectedDocumentStatus.provenanceDetail || t('reports.legacyVersionProvenance')}
+                  </Alert>
+                ) : null}
                 {documentNotice ? (
                   <Alert isInline variant={documentNotice.variant} title={formatUiMessage(documentNotice.message, t)} />
                 ) : null}
                 {pdfExportError ? (
                   <Alert isInline variant="danger" title={t('reports.couldNotExportTitle')}>{formatUiMessage(pdfExportError, t)}</Alert>
+                ) : null}
+                {versionError ? (
+                  <Alert isInline variant="danger" title={t('reports.versionError')}>{formatUiMessage(versionError, t)}</Alert>
                 ) : null}
                 <Form
                   id="document-control-form"
@@ -1065,21 +1562,6 @@ function DocumentDependenciesPage({
                     <GridItem>
                       <FormGroup label={t('reports.documentTitle')} isRequired fieldId="document-title">
                         <TextInput id="document-title" value={title} onChange={(_event, value) => setTitle(value)} />
-                      </FormGroup>
-                    </GridItem>
-                    <GridItem>
-                      <FormGroup label={t('reports.documentName')} fieldId="document-name">
-                        <TextInput
-                          id="document-name"
-                          value={documentName}
-                          readOnlyVariant="default"
-                          aria-describedby="document-name-helper"
-                        />
-                        <FormHelperText>
-                          <HelperText id="document-name-helper">
-                            <HelperTextItem>{t('reports.documentNameHelp')}</HelperTextItem>
-                          </HelperText>
-                        </FormHelperText>
                       </FormGroup>
                     </GridItem>
                     <GridItem md={12}>
@@ -1125,12 +1607,18 @@ function DocumentDependenciesPage({
                     </div>
                   </section>
                 ) : null}
+                {renderVersionHistory()}
               </>
             ) : null}
           </CardBody>
           {isEditorReady ? (
             <CardFooter>
-              <ActionGroup className="report-detail-card__actions">
+              <Flex
+                className="report-detail-card__actions"
+                spaceItems={{ default: 'spaceItemsSm' }}
+                justifyContent={{ default: 'justifyContentFlexEnd' }}
+                flexWrap={{ default: 'wrap' }}
+              >
                 <Button
                   type="submit"
                   form="document-control-form"
@@ -1138,8 +1626,19 @@ function DocumentDependenciesPage({
                   isLoading={isSavingDocument}
                   isDisabled={isSavingDocument || isCheckingExistingDocument || !isDirty}
                 >
-                  {t('reports.saveDocument')}
+                  {t('reports.saveDraft')}
                 </Button>
+                {selectedDocumentStatus?.hasDraft && activeDocumentId ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => void publishDocument()}
+                    isLoading={isPublishingDocument}
+                    isDisabled={isPublishingDocument || isDiscardingDraft || isDirty}
+                  >
+                    {t('reports.publishVersion')}
+                  </Button>
+                ) : null}
                 {savedDocumentForExport ? (
                   <Button
                     type="button"
@@ -1159,7 +1658,18 @@ function DocumentDependenciesPage({
                 >
                   {t('reports.resetChanges')}
                 </Button>
-              </ActionGroup>
+                {selectedDocumentStatus?.hasDraft && activeDocumentId ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => void discardDraft()}
+                    isLoading={isDiscardingDraft}
+                    isDisabled={isDiscardingDraft || isPublishingDocument}
+                  >
+                    {t('reports.discardDraft')}
+                  </Button>
+                ) : null}
+              </Flex>
             </CardFooter>
           ) : null}
         </Card>
@@ -1173,7 +1683,11 @@ function DocumentDependenciesPage({
         content={markdownContent}
         onChange={setMarkdownContent}
         saveContent={saveReportContent}
-        onPreview={() => setIsPreviewOpen(true)}
+        onPreview={() => {
+          setViewedHistoricalVersion(null)
+          setViewedManifest(null)
+          setIsPreviewOpen(true)
+        }}
         onClose={() => setIsEditorOpen(false)}
       />
     ) : null}
@@ -1181,14 +1695,107 @@ function DocumentDependenciesPage({
       className="report-preview-modal"
       width="min(76rem, 94vw)"
       isOpen={isPreviewOpen}
-      onClose={() => setIsPreviewOpen(false)}
+      onClose={closePreview}
     >
-      <ModalHeader title={selectedReportName || t('reports.reportPreview')} labelId="report-preview-modal-title" />
+      <ModalHeader
+        title={viewedHistoricalVersion
+          ? t('reports.versionPreviewTitle', { version: viewedHistoricalVersion.label })
+          : selectedReportName || t('reports.reportPreview')}
+        labelId="report-preview-modal-title"
+      />
       <ModalBody id="report-preview-modal-description">
-        <MarkdownViewer content={markdownContent} />
+        {viewedHistoricalVersion ? (
+          <>
+            {viewedHistoricalVersion.provenance === 'legacy' ? (
+              <Alert isInline variant="warning" title={t('reports.legacyVersionLimitations')}>
+                {viewedHistoricalVersion.provenanceDetail || t('reports.legacyVersionProvenance')}
+              </Alert>
+            ) : null}
+            {viewedManifest ? (
+              <Alert isInline variant="info" title={t('reports.versionManifest')}>
+                {t('reports.manifestComponents', { count: viewedManifest.components.length })}
+                {viewedManifest.checksum ? ` · ${t('reports.manifestChecksum')}: ${viewedManifest.checksum}` : ''}
+              </Alert>
+            ) : null}
+          </>
+        ) : null}
+        <MarkdownViewer content={viewedHistoricalVersion?.markdownContent ?? markdownContent} />
       </ModalBody>
       <ModalFooter>
-        <Button variant="link" onClick={() => setIsPreviewOpen(false)}>{t('common.close')}</Button>
+        <Button variant="link" onClick={closePreview}>{t('common.close')}</Button>
+      </ModalFooter>
+    </Modal>
+    <Modal
+      variant={ModalVariant.medium}
+      isOpen={versionComparison !== null && restoreTargetVersion === null}
+      onClose={() => setVersionComparison(null)}
+    >
+      <ModalHeader title={t('reports.compareVersionsTitle')} labelId="compare-versions-modal-title" />
+      <ModalBody id="compare-versions-modal-description">
+        <Content component="h3">{t('reports.metadataChanges')}</Content>
+        <pre className="report-version-diff">{JSON.stringify(versionComparison?.metadata ?? [], null, 2)}</pre>
+        <Content component="h3">{t('reports.componentChanges')}</Content>
+        <pre className="report-version-diff">{JSON.stringify(versionComparison?.components ?? [], null, 2)}</pre>
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="link" onClick={() => setVersionComparison(null)}>{t('common.close')}</Button>
+      </ModalFooter>
+    </Modal>
+    <Modal
+      variant={ModalVariant.medium}
+      isOpen={restoreTargetVersion !== null}
+      onClose={() => {
+        if (!isRestoringVersion) {
+          setRestoreTargetVersion(null)
+          setRestoreIdempotencyKey(null)
+          setVersionComparison(null)
+        }
+      }}
+    >
+      <ModalHeader
+        title={t('reports.confirmRestoreTitle')}
+        titleIconVariant="warning"
+        labelId="restore-version-modal-title"
+      />
+      <ModalBody id="restore-version-modal-description">
+        <Alert
+          isInline
+          variant={(isDirty || selectedDocumentStatus?.hasDraft) ? 'warning' : 'info'}
+          title={t('reports.restoreWillCreateVersion', { version: restoreTargetVersion?.label ?? '' })}
+        >
+          {(isDirty || selectedDocumentStatus?.hasDraft)
+            ? t('reports.pendingDraftRestoreWarning')
+            : t('reports.restoreCompleteSnapshot')}
+        </Alert>
+        {versionComparison ? (
+          <>
+            <Content component="h3">{t('reports.metadataChanges')}</Content>
+            <pre className="report-version-diff">{JSON.stringify(versionComparison.metadata, null, 2)}</pre>
+            <Content component="h3">{t('reports.componentChanges')}</Content>
+            <pre className="report-version-diff">{JSON.stringify(versionComparison.components, null, 2)}</pre>
+          </>
+        ) : null}
+      </ModalBody>
+      <ModalFooter>
+        <Button
+          variant="warning"
+          onClick={() => void confirmVersionRestore()}
+          isLoading={isRestoringVersion}
+          isDisabled={isRestoringVersion || restoreTargetVersion?.completeness !== 'complete'}
+        >
+          {t('reports.confirmRestore')}
+        </Button>
+        <Button
+          variant="link"
+          onClick={() => {
+            setRestoreTargetVersion(null)
+            setRestoreIdempotencyKey(null)
+            setVersionComparison(null)
+          }}
+          isDisabled={isRestoringVersion}
+        >
+          {t('common.cancel')}
+        </Button>
       </ModalFooter>
     </Modal>
     <Modal variant={ModalVariant.medium} isOpen={dialogKind !== null} onClose={() => setDialogKind(null)}>
@@ -1209,15 +1816,19 @@ function DocumentDependenciesPage({
         labelId="delete-report-modal-title"
       />
       <ModalBody id="delete-report-modal-description">
-        {t('reports.deleteModalBefore')}{' '}
+        {documentStatusByReport.get(deleteTargetReport ?? '')?.currentVersionId
+          ? ''
+          : `${t('reports.deleteModalBefore')} `}
         <strong>{deleteTargetReport}</strong>
-        {documentStatusByReport.get(deleteTargetReport ?? '')?.isVersioned
-          ? t('reports.deleteModalAfterVersioned')
+        {documentStatusByReport.get(deleteTargetReport ?? '')?.currentVersionId
+          ? t('reports.archiveModalAfterVersioned')
           : t('reports.deleteModalAfterPlain')}
       </ModalBody>
       <ModalFooter>
         <Button variant="danger" onClick={() => void confirmDeleteReport()} isLoading={isDeletingReport}>
-          {t('common.yesDelete')}
+          {documentStatusByReport.get(deleteTargetReport ?? '')?.currentVersionId
+            ? t('reports.confirmArchive')
+            : t('common.yesDelete')}
         </Button>
         <Button variant="link" onClick={() => setDeleteTargetReport(null)} isDisabled={isDeletingReport}>
           {t('common.cancel')}

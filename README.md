@@ -152,12 +152,11 @@ npm run lint      # Run oxlint
 
 During development, the browser uses local frontend routes and Vite proxies upstream services without exposing their URLs to the client.
 
-The reports list ends with a Download all (ZIP) button that calls core-ai's
-`GET /api/reports/download` and saves the ZIP as `reports.zip`. It shows a loading
-indicator while requesting the archive and displays inline notifications when a
-report is still being generated, no reports are available, or the request fails.
-The selected report's filename has icon buttons for preview and individual
-Markdown download, identified by tooltips and accessible labels.
+The reports list shows report names without file extensions and associates appendices
+and generated assets with their report. **Edit metadata** is the default view; the
+preview includes an **Edit content** action. **Download** packages the selected report
+with its associated files, while **Download all** packages all reports and associated
+files as ZIP archives through the core-ai reports API.
 The edit icon opens a separate Markdown editor with Preview and Close buttons.
 It saves changed file content every five seconds without creating document
 versions. Closing flushes pending changes; save failures keep the editor open
@@ -239,7 +238,7 @@ In the production server, `HARVESTER_API_URL` and `ANALYZER_API_URL` must be pre
 
 The main workflow is sequential:
 
-1. **Configuration:** create the single system-settings record, select the language and default extraction method, configure model/provider settings, and optionally upload a PNG, JPEG, WebP, or SVG logo (maximum 2 MB). Other operational workflows remain unavailable until this record exists.
+1. **Configuration:** create the single system-settings record, select the language and default extraction method, configure model/provider settings, and optionally upload a PNG, JPEG, WebP, or SVG logo (maximum 2 MB). After entering the provider API key, models load automatically; select one and save the settings. Known audio, image, video, embedding, and moderation models are hidden based on their identifiers. Provider model lists are not automatically tested, so compatibility and availability are not guaranteed. **Test connection** sends a potentially billable function-calling request for the selected OpenAI, Gemini, Anthropic, or xAI model and reports inconclusive results without declaring the model unsupported. The saved model remains unchanged until another is selected. Other operational workflows remain unavailable until this record exists.
 2. **Collection:** select namespaces, start a Harvester collection, monitor progress, inspect collected files, download the assessment archive, or remove collected data.
 3. **Analysis:** select namespaces and run generative (LLM-assisted) or predictive (Core AI) analysis. Long-running jobs are polled until completion.
 4. **Reports:** review and edit Markdown, preview or download it, and save document versions with metadata.
@@ -309,7 +308,7 @@ The project includes a Helm chart in `helm/kubeoptix-dashboard` that creates:
 - a `Service` and an HTTPS `Route` with HTTP-to-HTTPS redirection;
 - a `ValidatingAdmissionPolicy` and binding that prevent scaling below one replica.
 
-The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, verifies the pushed image digest, and then installs the workload resources with the immutable image reference. It explicitly restarts the StatefulSet (even when the image digest is unchanged), waits for the rollout, and checks the running image digest before cleanup. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
+The chart requires `.Values.environmentFile`. The `install.sh` script provides `.env.openshift` with `--set-file`, installs the build resources first, starts a binary build with `oc start-build`, verifies the pushed image digest, and then installs the workload resources with the immutable image reference. Helm uses client-side updates for this installation to avoid server-side field ownership conflicts with OpenShift image updates. It explicitly restarts the StatefulSet (even when the image digest is unchanged), waits for the rollout, and checks the running image digest before cleanup. Optionally pass `-f <values.yaml>` to apply the same Helm values file in both phases; `.env.openshift` still supplies the environment configuration and the verified build image takes precedence. The cluster must allow `BuildConfig`, `ImageStream`, `Route`, and admission policy resources in the `shiftwise-ai` namespace.
 
 ### OpenShift authentication
 
@@ -319,6 +318,7 @@ cluster's native OAuth flow and forwards only identity headers to the dashboard.
 The dashboard never receives or stores the user's password or token.
 Because the Route uses `edge` TLS termination, the proxy serves HTTP internally on
 port 4180 and keeps its HTTPS listener disabled.
+The proxy and Route allow up to three minutes for upstream responses, including model discovery.
 If the cluster version does not provide the default tag configured in the chart,
 set `oauthProxy.image` to an `origin-oauth-proxy` image compatible with the
 OpenShift version before deployment.
@@ -327,6 +327,7 @@ Configure the public Route host so that the OAuth callback can be validated:
 
 ```bash
 helm upgrade --install kubeoptix-dashboard helm/kubeoptix-dashboard \
+  --server-side=false \
   --set-file environmentFile=.env.openshift \
   --set oauthProxy.routeHost=kubeoptix-dashboard-shiftwise-ai.apps.example.com
 ```
@@ -366,6 +367,7 @@ The script requires `helm` and `oc`, access to the target OpenShift cluster, per
 helm upgrade --install kubeoptix-dashboard helm/kubeoptix-dashboard \
   --namespace shiftwise-ai \
   --create-namespace \
+  --server-side=false \
   --set-file environmentFile=.env.openshift \
   --set buildOnly=false
 ```

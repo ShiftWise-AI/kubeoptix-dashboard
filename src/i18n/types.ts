@@ -94,12 +94,16 @@ export type TranslationDictionary = {
   'harvester.couldNotLoadAssessmentFiles': string
   'harvester.collectionAlreadyRunning': string
   'harvester.invalidProgress': string
+  'harvester.invalidStatus': string
   'harvester.invalidFileTree': string
   'harvester.invalidFileTreeNode': string
   'harvester.subtitle': string
   'harvester.runCollection': string
   'harvester.deleteAllData': string
   'harvester.collectFailed': string
+  'harvester.collectionFailed': string
+  'harvester.settingsUnavailable': string
+  'harvester.anonymizationFailed': string
   'harvester.deleteFailed': string
   'harvester.noActiveCollection': string
   'harvester.noActiveCollectionBody': string
@@ -118,6 +122,10 @@ export type TranslationDictionary = {
   'namespaces.noResultsBody': string
   'namespaces.collected': string
   'namespaces.notCollected': string
+  'namespaces.collecting': string
+  'namespaces.pending': string
+  'namespaces.failed': string
+  'namespaces.unavailable': string
 
   // Analyzer
   'analyzer.title': string
@@ -130,6 +138,8 @@ export type TranslationDictionary = {
   'analyzer.modeMlDescription': string
   'analyzer.modeLlmDescription': string
   'analyzer.defaultBadge': string
+  'analyzer.llmPoweredBy': string
+  'analyzer.llmUnknownProvider': string
   'analyzer.llmModelNotConfigured': string
   'analyzer.openConfigurations': string
   'analyzer.runFailed': string
@@ -176,10 +186,64 @@ export type TranslationDictionary = {
   'settings.editModalTitle': string
   'settings.saveChanges': string
   'settings.language': string
+  'settings.anonymizeLogs': string
+  'settings.anonymizationOn': string
+  'settings.anonymizationOff': string
+  'settings.anonymizationAgree': string
+  'settings.anonymizationEnabledWarning': string
+  'settings.anonymizationDisabledWarning': string
+  'settings.anonymizationNextCollection': string
+  'settings.saved': string
   'settings.cursorApiKey': string
   'settings.cursorModel': string
   'settings.llmApiKey': string
   'settings.llmModel': string
+  'settings.llmProvider': string
+  'settings.providerOpenAi': string
+  'settings.providerSelectPlaceholder': string
+  'settings.providerGemini': string
+  'settings.providerAnthropic': string
+  'settings.providerXai': string
+  'settings.externalProviderWarning': string
+  'settings.credentialStatus': string
+  'settings.credentialConfigured': string
+  'settings.credentialMissing': string
+  'settings.credentialConfiguredPlaceholder': string
+  'settings.credentialRequiredPlaceholder': string
+  'settings.credentialWillBeReplaced': string
+  'settings.credentialWillBeCleared': string
+  'settings.credentialClear': string
+  'settings.modelDiscover': string
+  'settings.modelDiscoveredSelect': string
+  'settings.modelSelectPlaceholder': string
+  'settings.modelManualPlaceholder': string
+  'settings.modelManualHelp': string
+  'settings.modelDiscoveryTitle': string
+  'settings.modelDiscoveryLoading': string
+  'settings.modelDiscoveryRetry': string
+  'settings.modelCompatibilityHelp': string
+  'settings.openAiValidationNotice': string
+  'settings.geminiValidationNotice': string
+  'settings.anthropicValidationNotice': string
+  'settings.xaiValidationNotice': string
+  'settings.openAiSavedModelUnverified': string
+  'settings.openAiValidationUnavailable': string
+  'settings.modelDiscoveryFailed': string
+  'settings.modelDiscoveryEmpty': string
+  'settings.modelDiscoveryIncomplete': string
+  'settings.validateConnection': string
+  'settings.validationTitle': string
+  'settings.validationLatency': string
+  'settings.validationSuccess': string
+  'settings.validationFailed': string
+  'settings.validationInconclusive': string
+  'settings.validationServiceUnavailable': string
+  'settings.validationMissingModel': string
+  'settings.validationAuthentication': string
+  'settings.validationUnsupportedModel': string
+  'settings.validationQuota': string
+  'settings.validationNetwork': string
+  'settings.validationTimeout': string
   'settings.defaultExtractionMethod': string
   'settings.status': string
   'settings.statusActive': string
@@ -221,7 +285,6 @@ export type TranslationDictionary = {
   'reports.couldNotRemoveCustomer': string
   'reports.completeFields': string
   'reports.switchReportWarning': string
-  'reports.versionSaved': string
   'reports.couldNotSaveVersion': string
   'reports.couldNotExportPdf': string
   'reports.couldNotDelete': string
@@ -275,7 +338,6 @@ export type TranslationDictionary = {
   'reports.selectCustomers': string
   'reports.markdownContent': string
   'reports.versionHelp': string
-  'reports.saveDocument': string
   'reports.exportPdf': string
   'reports.couldNotExportTitle': string
   'reports.reportPreview': string
@@ -292,8 +354,62 @@ export type TranslationDictionary = {
   'reports.draft': string
   'reports.versioned': string
   'reports.deleteModalBefore': string
-  'reports.deleteModalAfterVersioned': string
   'reports.deleteModalAfterPlain': string
+  'reports.draftSaved': string
+  'reports.saveDraft': string
+  'reports.publishVersion': string
+  'reports.versionPublished': string
+  'reports.couldNotPublishVersion': string
+  'reports.discardDraft': string
+  'reports.draftDiscarded': string
+  'reports.couldNotDiscardDraft': string
+  'reports.pendingDraft': string
+  'reports.incompleteVersion': string
+  'reports.conflictingVersion': string
+  'reports.loadingVersions': string
+  'reports.versionHistory': string
+  'reports.noVersions': string
+  'reports.versionLabel': string
+  'reports.currentVersion': string
+  'reports.viewedVersion': string
+  'reports.restoredVersion': string
+  'reports.legacyVersionLimitations': string
+  'reports.legacyVersionProvenance': string
+  'reports.viewVersion': string
+  'reports.compareVersion': string
+  'reports.restoreVersion': string
+  'reports.downloadVersionZip': string
+  'reports.downloadVersionPdf': string
+  'reports.couldNotLoadVersions': string
+  'reports.couldNotLoadVersion': string
+  'reports.versionContentUnavailable': string
+  'reports.couldNotCompareVersions': string
+  'reports.couldNotExportVersion': string
+  'reports.couldNotRestoreVersion': string
+  'reports.versionRestored': string
+  'reports.versionError': string
+  'reports.versionPreviewTitle': string
+  'reports.versionManifest': string
+  'reports.manifestComponents': string
+  'reports.manifestChecksum': string
+  'reports.compareVersionsTitle': string
+  'reports.metadataChanges': string
+  'reports.componentChanges': string
+  'reports.confirmRestoreTitle': string
+  'reports.restoreWillCreateVersion': string
+  'reports.pendingDraftRestoreWarning': string
+  'reports.restoreCompleteSnapshot': string
+  'reports.confirmRestore': string
+  'reports.invalidManifest': string
+  'reports.versionConflict': string
+  'reports.idempotencyConflict': string
+  'reports.draftChanged': string
+  'reports.checksumMismatch': string
+  'reports.incompleteVersionError': string
+  'reports.contentStoreUnavailable': string
+  'reports.archiveReport': string
+  'reports.archiveModalAfterVersioned': string
+  'reports.confirmArchive': string
 }
 
 export type TranslationKey = keyof TranslationDictionary

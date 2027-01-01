@@ -27,6 +27,12 @@ export const AUTH_LOGOUT_REQUEST_TIMEOUT_MS = 8_000
 export const SETTINGS_API_PATH = '/api/settings'
 export const SYSTEM_SETTINGS_PATH = `${SETTINGS_API_PATH}/system-settings`
 export const SYSTEM_SETTINGS_STATUS_PATH = `${SYSTEM_SETTINGS_PATH}/status`
+export const SYSTEM_SETTINGS_LLM_MODELS_PATH = `${SYSTEM_SETTINGS_PATH}/llm/models`
+export const SYSTEM_SETTINGS_OPENAI_MODELS_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/openai/validate-models`
+export const SYSTEM_SETTINGS_GEMINI_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/gemini/validate`
+export const SYSTEM_SETTINGS_ANTHROPIC_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/anthropic/validate`
+export const SYSTEM_SETTINGS_XAI_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/xai/validate`
+export const SYSTEM_SETTINGS_LLM_VALIDATE_PATH = `${SYSTEM_SETTINGS_PATH}/llm/validate`
 // Raw image bytes (application/octet-stream) are sent/received on this endpoint.
 export const SYSTEM_SETTINGS_LOGO_PATH = `${SYSTEM_SETTINGS_PATH}/logo`
 export const SETTINGS_COSTUMERS_LIST_PATH = `${SETTINGS_API_PATH}/costumers-list`

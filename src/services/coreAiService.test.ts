@@ -1,10 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CORE_AI_REPORTS_DOWNLOAD_PATH } from '../config/api'
-import { fetchReportsZip } from './coreAiService'
+import { fetchReportZip, fetchReportsZip } from './coreAiService'
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('reports ZIP download', () => {
+  it('downloads one report package through its ZIP endpoint', async () => {
+    const bytes = new Uint8Array([80, 75, 3, 4])
+    const fetchMock = vi.fn().mockResolvedValue(new Response(bytes, {
+      headers: { 'Content-Type': 'application/zip' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchReportZip('Cluster Report.md')
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/reports/download/Cluster%20Report.md', {
+      method: 'GET',
+      headers: { Accept: 'application/zip' },
+    })
+  })
   it('fetches the ZIP as binary content from core-ai', async () => {
     const bytes = new Uint8Array([80, 75, 3, 4, 0, 255])
     const fetchMock = vi.fn().mockResolvedValue(new Response(bytes, {
