@@ -234,6 +234,7 @@ jobs:
         with:
           repository: ShiftWise-AI/kubeoptix-operator
           ref: develop
+          fetch-depth: 0
           path: operator
           token: ${{ secrets.OPERATOR_TOKEN }}
       - name: Set up Go for Operator validation
