@@ -15,6 +15,16 @@ vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }))
 afterEach(() => vi.resetAllMocks())
 
 describe('release pipeline helpers', () => {
+  it('fetches full Operator history for grouped update merge-base comparisons', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/publish-quay.yml', import.meta.url), 'utf8')
+    const checkout = workflow.split('      - name: Check out Operator develop for the grouped update PR\n')[1]
+      ?.split('      - name: Set up Go for Operator validation\n')[0]
+    expect(checkout).toBeTruthy()
+    expect(checkout).toContain('          repository: ShiftWise-AI/kubeoptix-operator\n')
+    expect(checkout).toContain('          ref: develop\n')
+    expect(checkout).toContain('          fetch-depth: 0\n')
+  })
+
   it('delegates grouped image updates and does not hide updater failures', () => {
     const digest = 'sha256:' + 'a'.repeat(64)
     vi.mocked(execFileSync).mockReturnValue('')
